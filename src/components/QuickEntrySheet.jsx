@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Minus, Plus, X, Keyboard, Check } from 'lucide-react';
 import { trPair } from '../i18n';
 import PinDatePicker from './PinDatePicker';
@@ -100,10 +101,10 @@ export default function QuickEntrySheet({
   const tempPresets = buildTempPresets(latestTemp);
   const hasHalf = Math.abs((tempVal % 1) - 0.5) < 0.05;
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-zinc-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[60] bg-zinc-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -460,6 +461,7 @@ export default function QuickEntrySheet({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -104,7 +104,8 @@ export async function apiFetch(path, options = {}) {
   };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 8000);
+  const timeoutMs = options.timeoutMs || 30000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(path, {
       ...options,
@@ -127,6 +128,13 @@ export async function apiFetch(path, options = {}) {
     return res;
   } catch (err) {
     clearTimeout(timeout);
+    if (err?.name === 'AbortError' || String(err?.message || '').includes('aborted')) {
+      const timeoutErr = new Error(
+        'Máy chủ phản hồi chậm hoặc đang khởi động lại. Vui lòng bấm thử lại sau vài giây! / ເຊີບເວີຕອບສະໜອງຊ້າ — ກະລຸນາລອງໃໝ່ອີກຄັ້ງ!'
+      );
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
     throw err;
   }
 }

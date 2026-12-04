@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { X, FileSpreadsheet, Printer, CheckCircle2, AlertCircle } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, FileSpreadsheet, Printer, AlertCircle } from 'lucide-react';
 import { trPair } from '../i18n';
 import { apiFetch, flushOfflineQueue, getOfflineQueue } from '../offlineStore';
 import PinSelect from './PinSelect';
@@ -43,6 +44,7 @@ export default function ExportModal({
 
       const res = await apiFetch('/api/forms/compost-f1/export/xlsx', {
         method: 'POST',
+        timeoutMs: 65000,
         body: JSON.stringify({
           year: exportYear,
           formNo,
@@ -61,7 +63,8 @@ export default function ExportModal({
       document.body.appendChild(a);
       a.click();
       a.remove();
-      window.URL.revokeObjectURL(url);
+      // Delay revoking blob URL so iOS Safari / Android Chrome finishes saving the file
+      setTimeout(() => window.URL.revokeObjectURL(url), 15000);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -70,9 +73,15 @@ export default function ExportModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-lg rounded-t-[24px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl overflow-hidden animate-pin-in">
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-zinc-950/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full sm:max-w-lg rounded-t-[24px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl overflow-hidden animate-pin-in"
+      >
         <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between">
           <div>
             <span className="text-[10px] font-mono font-semibold text-zinc-400 uppercase">Ban Kỹ Thuật · TC</span>
@@ -209,6 +218,7 @@ export default function ExportModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
