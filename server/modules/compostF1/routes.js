@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { dbAll, dbGet, dbRun } from '../../db.js';
+import { dbAll, dbGet, dbRun, ensurePhotoTable } from '../../db.js';
 import { canAccessDept, getFormDepartmentId, requireAuth } from '../../middleware/auth.js';
 import { generateCompostExcel } from '../../excelExporter.js';
 
@@ -86,7 +86,59 @@ const TRACKED_SCALAR_META_FIELDS = [
   'estimated_output',
 ];
 
-function computeFieldMeta(existingHydrated, nextNormalized, actorUser) {
+const DATA_URL_PHOTO_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_PHOTO_DATA_URL_LEN = 900_000;
+
+function isValidPhotoDataUrl(val) {
+  return (
+    typeof val === 'string' &&
+    val.length >= 200 &&
+    val.length <= MAX_PHOTO_DATA_URL_LEN &&
+    DATA_URL_PHOTO_RE.test(val)
+  );
+}
+
+function sanitizeTempPhotos(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!/^t[012]_d\d+$/.test(key)) continue;
+    if (isValidPhotoDataUrl(val)) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function getTempValueByKey(normalized, fieldKey) {
+  const m = fieldKey.match(/^t([012])_d(\d+)$/);
+  if (!m) return null;
+  const arr = normalized[`t${m[1]}_temps`] || [];
+  return arr[Number(m[2]) - 1] ?? null;
+}
+
+function findMissingWorkerTempPhotos(existingHydrated, nextNormalized, photosMap, role) {
+  if (role !== 'worker') return [];
+  const missing = [];
+  for (const prefix of ['t0', 't1', 't2']) {
+    const prevArr = existingHydrated?.[`${prefix}_temps`] || [];
+    const nextArr = nextNormalized[`${prefix}_temps`] || [];
+    for (let i = 0; i < nextArr.length; i++) {
+      const prevVal = prevArr[i] ?? null;
+      const nextVal = nextArr[i] ?? null;
+      if (nextVal !== null && String(prevVal ?? '') !== String(nextVal)) {
+        const key = `${prefix}_d${i + 1}`;
+        const existingPhotoId = existingHydrated?.field_meta?.[key]?.photoId;
+        if (!photosMap[key] && !existingPhotoId) {
+          missing.push(key);
+        }
+      }
+    }
+  }
+  return missing;
+}
+
+function computeFieldMeta(existingHydrated, nextNormalized, actorUser, savedPhotoIds = {}) {
   const prevMeta = parseFieldMeta(existingHydrated?.field_meta);
   const nextMeta = { ...prevMeta };
   const changedKeys = [];
@@ -97,7 +149,18 @@ function computeFieldMeta(existingHydrated, nextNormalized, actorUser) {
   const applyChange = (key, prevVal, nextVal) => {
     const prevStr = prevVal === null || prevVal === undefined ? '' : String(prevVal).trim();
     const nextStr = nextVal === null || nextVal === undefined ? '' : String(nextVal).trim();
-    if (prevStr === nextStr) return;
+    const newPhotoId = savedPhotoIds[key] || null;
+
+    if (prevStr === nextStr) {
+      if (newPhotoId && nextStr) {
+        nextMeta[key] = {
+          ...(prevMeta[key] || { by: actorName, username: actorUsername, at: nowIso }),
+          photoId: newPhotoId,
+        };
+        changedKeys.push(key);
+      }
+      return;
+    }
     changedKeys.push(key);
     if (!nextStr) {
       delete nextMeta[key];
@@ -108,6 +171,11 @@ function computeFieldMeta(existingHydrated, nextNormalized, actorUser) {
     if (existingEntry && existingEntry.username && existingEntry.username !== actorUsername && prevStr) {
       entry.origBy = existingEntry.origBy || existingEntry.by;
       entry.origAt = existingEntry.origAt || existingEntry.at;
+    }
+    if (newPhotoId) {
+      entry.photoId = newPhotoId;
+    } else if (existingEntry?.photoId) {
+      entry.photoId = existingEntry.photoId;
     }
     nextMeta[key] = entry;
   };
@@ -340,9 +408,28 @@ const UPSERT_BATCH_SQL = `
     updated_at = datetime('now')
 `;
 
-async function saveBatch(data, actorUser, existingHydrated = null) {
-  const { field_meta, changedKeys } = computeFieldMeta(existingHydrated, data, actorUser);
+async function saveBatch(data, actorUser, existingHydrated = null, tempPhotosMap = {}) {
+  const savedPhotoIds = {};
+  const photoEntries = Object.entries(tempPhotosMap || {});
+  const actorName = actorUser?.full_name || actorUser?.username || 'Unknown';
   const username = actorUser?.username || '';
+
+  if (photoEntries.length > 0) {
+    await ensurePhotoTable();
+    for (const [fieldKey, imageData] of photoEntries) {
+      const tempVal = getTempValueByKey(data, fieldKey);
+      if (tempVal === null) continue;
+      const photoId = crypto.randomUUID();
+      await dbRun(
+        `INSERT INTO compost_temp_photos (id, batch_id, field_key, temp_value, image_data, captured_by, captured_username)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [photoId, data.id, fieldKey, tempVal, imageData, actorName, username]
+      );
+      savedPhotoIds[fieldKey] = photoId;
+    }
+  }
+
+  const { field_meta, changedKeys } = computeFieldMeta(existingHydrated, data, actorUser, savedPhotoIds);
   await dbRun(UPSERT_BATCH_SQL, [
     data.id, data.department_id, data.form_code, data.is_pinned, data.batch_code, data.location, data.year, data.start_date,
     data.t0_d1, data.t0_d2, data.t0_d3, data.t0_d4, data.t0_d5, data.t0_d6, JSON.stringify(data.t0_temps || []),
@@ -408,7 +495,16 @@ router.post(
   checkCompostAccess,
   asyncHandler(async (req, res) => {
     const normalized = await normalizeBatchInput(req.body || {});
-    const { batch: saved, changedKeys } = await saveBatch(normalized, req.user, null);
+    const photosMap = sanitizeTempPhotos(req.body?.temp_photos);
+    const missingPhotos = findMissingWorkerTempPhotos(null, normalized, photosMap, req.user.role);
+    if (missingPhotos.length > 0) {
+      return res.status(400).json({
+        error:
+          'Bắt buộc chụp ảnh bảng hiển thị nhiệt độ trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍສະແດງອຸນຫະພູມກ່ອນບັນທຶກ!',
+        missing_photos: missingPhotos,
+      });
+    }
+    const { batch: saved, changedKeys } = await saveBatch(normalized, req.user, null, photosMap);
     await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
       saved.id,
       'create',
@@ -437,7 +533,16 @@ router.put(
           'Các ngày đã nhập trước đó bị khóa — chỉ Quản lý hoặc Admin mới được sửa / ຂໍ້ມູນທີ່ບັນທຶກແລ້ວຖືກລັອກ — ສະເພາະຜູ້ຈັດການ ຫຼື ແອັດມິນຈຶ່ງແກ້ໄຂໄດ້',
       });
     }
-    const { batch: saved, changedKeys } = await saveBatch(lockCheck.data, req.user, existing);
+    const photosMap = sanitizeTempPhotos(req.body?.temp_photos);
+    const missingPhotos = findMissingWorkerTempPhotos(existing, lockCheck.data, photosMap, req.user.role);
+    if (missingPhotos.length > 0) {
+      return res.status(400).json({
+        error:
+          'Bắt buộc chụp ảnh bảng hiển thị nhiệt độ trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍສະແດງອຸນຫະພູມກ່ອນບັນທຶກ!',
+        missing_photos: missingPhotos,
+      });
+    }
+    const { batch: saved, changedKeys } = await saveBatch(lockCheck.data, req.user, existing, photosMap);
     await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
       saved.id,
       'update',
@@ -456,6 +561,8 @@ router.delete(
     if (req.user.role === 'worker') {
       return res.status(403).json({ error: 'Chỉ quản lý Ban Kỹ Thuật / Admin mới được xóa mẻ ủ' });
     }
+    await ensurePhotoTable();
+    await dbRun('DELETE FROM compost_temp_photos WHERE batch_id = ?', [req.params.id]);
     await dbRun('DELETE FROM compost_batches WHERE id = ?', [req.params.id]);
     await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
       req.params.id,
@@ -464,6 +571,45 @@ router.delete(
       '',
     ]);
     res.json({ ok: true });
+  })
+);
+
+router.get(
+  '/photos/:id',
+  requireAuth,
+  checkCompostAccess,
+  asyncHandler(async (req, res) => {
+    await ensurePhotoTable();
+    const row = await dbGet('SELECT * FROM compost_temp_photos WHERE id = ?', [req.params.id]);
+    if (!row || !row.image_data) {
+      return res.status(404).json({ error: 'Không tìm thấy ảnh / ບໍ່ພົບຮູບພາບ' });
+    }
+    const match = String(row.image_data).match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+    if (!match) {
+      return res.status(500).json({ error: 'Invalid photo data' });
+    }
+    const mime = match[1];
+    const buf = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.send(buf);
+  })
+);
+
+router.get(
+  '/batches/:id/photos',
+  requireAuth,
+  checkCompostAccess,
+  asyncHandler(async (req, res) => {
+    await ensurePhotoTable();
+    const photos = await dbAll(
+      `SELECT id, batch_id, field_key, temp_value, captured_at, captured_by, captured_username
+       FROM compost_temp_photos
+       WHERE batch_id = ?
+       ORDER BY captured_at DESC`,
+      [req.params.id]
+    );
+    res.json({ photos });
   })
 );
 
@@ -479,6 +625,8 @@ router.post(
       if (!mut || !mut.type) continue;
       if (mut.type === 'delete') {
         if (req.user.role !== 'worker' && mut.id) {
+          await ensurePhotoTable();
+          await dbRun('DELETE FROM compost_temp_photos WHERE batch_id = ?', [mut.id]);
           await dbRun('DELETE FROM compost_batches WHERE id = ?', [mut.id]);
           applied++;
         }
@@ -489,7 +637,12 @@ router.post(
         const existing = existingRow ? hydrateBatch(existingRow) : null;
         const normalized = await normalizeBatchInput(mut.data, existing);
         const lockCheck = enforceWorkerLock(existing, normalized, req.user.role);
-        await saveBatch(lockCheck.data, req.user, existing);
+        const photosMap = sanitizeTempPhotos(mut.data.temp_photos);
+        const missingPhotos = findMissingWorkerTempPhotos(existing, lockCheck.data, photosMap, req.user.role);
+        if (missingPhotos.length > 0) {
+          continue;
+        }
+        await saveBatch(lockCheck.data, req.user, existing, photosMap);
         applied++;
       }
     }

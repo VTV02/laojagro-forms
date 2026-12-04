@@ -190,6 +190,28 @@ function trimTrailingNulls(arr) {
 
 let _initDone = false;
 
+let _photoTableReady = false;
+
+export async function ensurePhotoTable() {
+  if (_photoTableReady) return;
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS compost_temp_photos (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      field_key TEXT NOT NULL,
+      temp_value REAL,
+      image_data TEXT NOT NULL,
+      captured_at TEXT NOT NULL DEFAULT (datetime('now')),
+      captured_by TEXT DEFAULT '',
+      captured_username TEXT DEFAULT ''
+    )
+  `);
+  await dbRun(
+    'CREATE INDEX IF NOT EXISTS idx_compost_photos_batch ON compost_temp_photos(batch_id, field_key)'
+  );
+  _photoTableReady = true;
+}
+
 export async function initDbOnce() {
   if (_initDone) return;
   // Fast path on already-initialized Turso DB: single roundtrip check
@@ -309,6 +331,19 @@ export async function initDb() {
       details TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS compost_temp_photos (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      field_key TEXT NOT NULL,
+      temp_value REAL,
+      image_data TEXT NOT NULL,
+      captured_at TEXT NOT NULL DEFAULT (datetime('now')),
+      captured_by TEXT DEFAULT '',
+      captured_username TEXT DEFAULT ''
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_compost_photos_batch ON compost_temp_photos(batch_id, field_key);
   `);
 
   // Safe migrations for existing SQLite databases

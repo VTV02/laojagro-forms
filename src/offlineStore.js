@@ -221,16 +221,30 @@ export async function upsertBatchWithOfflineSupport(batchInput) {
   const prevExisting = current.find((b) => b.id === record.id) || null;
   const mergedRecord = prevExisting ? { ...prevExisting, ...record } : { ...record };
 
-  // Optimistically stamp field_meta locally so offline entries show author immediately
+  // Optimistically stamp field_meta locally so offline entries show author & photo immediately
   if (user) {
     const nowIso = new Date().toISOString();
     const nextMeta = { ...(prevExisting?.field_meta || {}), ...(record.field_meta || {}) };
+    const tempPhotos = record.temp_photos && typeof record.temp_photos === 'object' ? record.temp_photos : {};
     const stampIfChanged = (key, prevVal, nextVal) => {
       const p = prevVal === null || prevVal === undefined ? '' : String(prevVal).trim();
       const n = nextVal === null || nextVal === undefined ? '' : String(nextVal).trim();
-      if (p === n) return;
+      const localPhoto = tempPhotos[key] || null;
+      if (p === n) {
+        if (localPhoto && n) {
+          nextMeta[key] = { ...(nextMeta[key] || { by: user.full_name || user.username, username: user.username, at: nowIso }), localPhoto };
+        }
+        return;
+      }
       if (!n) delete nextMeta[key];
-      else nextMeta[key] = { by: user.full_name || user.username, username: user.username, at: nowIso };
+      else {
+        nextMeta[key] = {
+          by: user.full_name || user.username,
+          username: user.username,
+          at: nowIso,
+          ...(localPhoto ? { localPhoto } : {}),
+        };
+      }
     };
     for (const k of ['start_date', 'turn1_date', 'white_mold', 'turn2_date', 'turn3_date', 'estimated_output']) {
       stampIfChanged(k, prevExisting?.[k], mergedRecord[k]);
@@ -246,11 +260,24 @@ export async function upsertBatchWithOfflineSupport(batchInput) {
     mergedRecord.field_meta = nextMeta;
   }
 
+  // Merge queued temp_photos if there was already an offline mutation for this batch
+  const existingQueued = getRawQueue().find(
+    (q) => (q.moduleKey || 'compost_f1') === 'compost_f1' && q.type === 'upsert' && q.data?.id === record.id
+  );
+  if (existingQueued?.data?.temp_photos || record.temp_photos) {
+    mergedRecord.temp_photos = {
+      ...(existingQueued?.data?.temp_photos || {}),
+      ...(record.temp_photos || {}),
+    };
+  }
+
   const next = prevExisting
     ? current.map((b) => (b.id === record.id ? mergedRecord : b))
     : [...current, mergedRecord];
   next.sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)));
-  setCachedBatches(next);
+  // Strip raw temp_photos map from batch list cache (kept in offline queue + localPhoto preview)
+  const cachedSafe = next.map(({ temp_photos: _tp, ...rest }) => rest);
+  setCachedBatches(cachedSafe);
 
   const rawQueue = getRawQueue().filter(
     (q) => !((q.moduleKey || 'compost_f1') === 'compost_f1' && q.type === 'upsert' && q.data?.id === record.id)

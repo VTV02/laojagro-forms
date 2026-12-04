@@ -309,6 +309,7 @@ export default function CompostF1Module({
         <MobileCardsView
           batches={filteredBatches}
           lang={lang}
+          user={user}
           onEditBatch={openEditModal}
           onQuickSaveBatch={handleSaveBatch}
         />
@@ -362,6 +363,7 @@ export default function CompostF1Module({
         allBatches={batches}
         initialTab={editorTab}
         lang={lang}
+        user={user}
         canDelete={canDelete}
         canEditLocked={canEditLocked}
         onClose={() => setEditorOpen(false)}

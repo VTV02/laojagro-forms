@@ -73,7 +73,8 @@ Render Free tự ngủ sau 15 phút không có người vào (khiến lần mở
 ## Bước 6: Chạy toàn bộ hệ thống trên Cloudflare Workers + Static Assets (Khuyên dùng — 0ms khởi động, 100% ổn định trên 4G)
 
 Hệ thống đã hỗ trợ chạy **100% trực tiếp trên Cloudflare Workers** (`server/worker.js` + `wrangler.jsonc`) kết nối thẳng tới database **Turso Cloud** (không qua Render, không ngủ đông 30s, có đủ IPv4 + IPv6 cho mạng 4G):
-- **Địa chỉ chính thức:** `https://laojagro-checklists.vovantrungphone2002.workers.dev`
+- **Địa chỉ chính thức (ngắn gọn, khuyên dùng):** `https://laojagro-forms.pages.dev/` (nối nội bộ qua Cloudflare Service Binding tới Worker `laojagro-checklists`)
+- **Địa chỉ Worker gốc:** `https://laojagro-checklists.vovantrungphone2002.workers.dev`
 - **Tự động deploy:** Đã liên kết Cloudflare Workers Builds với repo `VTV02/laojagro-forms` nhánh `main` (`build: npm run build:all`, `deploy: npx wrangler deploy`).
 - **Tài sản tĩnh PWA (`dist/`):** Phục vụ trực tiếp từ mạng biên Cloudflare CDN (nút Vientiane `VTE`).
 - **API + Xuất Excel `.xlsx` (`/api/*`):** Chạy trên Cloudflare Workers (`nodejs_compat`, bật Logs + Traces), đọc trực tiếp các biến bí mật (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SEED_SAMPLE_DATA`) và kết nối thẳng Turso Cloud qua HTTPS.

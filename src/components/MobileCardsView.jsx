@@ -15,6 +15,7 @@ import {
 export default function MobileCardsView({
   batches,
   lang,
+  user = null,
   onEditBatch,
   onQuickSaveBatch,
 }) {
@@ -308,6 +309,8 @@ export default function MobileCardsView({
         action={sheetState.action}
         latestTemp={sheetState.latestTemp}
         lang={lang}
+        user={user}
+        requirePhoto={user?.role === "worker"}
         onClose={() => setSheetState((s) => ({ ...s, open: false }))}
         onSaveBatch={onQuickSaveBatch}
       />

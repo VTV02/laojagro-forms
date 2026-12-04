@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { User } from 'lucide-react';
+import { User, Camera } from 'lucide-react';
+import PhotoProofModal from './PhotoProofModal';
 import {
   formatShortDate,
   getPhaseTemps,
@@ -9,6 +10,7 @@ import {
   shortAuthorName,
   formatMetaTime,
 } from '../utils/compostWorkflow';
+import { collectBatchTempPhotos } from '../utils/tempPhoto';
 
 export default function FormSheetView({
   batches,
@@ -19,6 +21,12 @@ export default function FormSheetView({
   onEditBatch,
 }) {
   const [hoverInfo, setHoverInfo] = useState(null);
+  const [photoViewer, setPhotoViewer] = useState({
+    open: false,
+    batch: null,
+    photos: [],
+    initialKey: null,
+  });
 
   const { p0Days, p1Days, p2Days } = useMemo(() => {
     let d0 = 6;
@@ -61,7 +69,23 @@ export default function FormSheetView({
       username: meta.username,
       at: formatMetaTime(meta.at),
       origBy: meta.origBy ? shortAuthorName(meta.origBy, 'both') : null,
+      hasPhoto: Boolean(meta.photoId || meta.localPhoto),
     });
+  }
+
+  function handleTempCellClick(e, batch, fieldKey, phaseIdx) {
+    if (!batch) return;
+    e.stopPropagation();
+    const meta = getFieldAuthor(batch, fieldKey);
+    if (meta?.photoId || meta?.localPhoto) {
+      setHoverInfo(null);
+      const photos = collectBatchTempPhotos(batch);
+      if (photos.length > 0) {
+        setPhotoViewer({ open: true, batch, photos, initialKey: fieldKey });
+        return;
+      }
+    }
+    onEditBatch(batch, phaseIdx);
   }
 
   function handleCellLeave() {
@@ -186,30 +210,32 @@ export default function FormSheetView({
                   >
                     {b ? formatShortDate(b.start_date) : ''}
                   </td>
-                  {Array.from({ length: p0Days }, (_, i) => (
-                    <td
-                      key={`c0-${i}`}
-                      onMouseEnter={(e) =>
-                        handleCellEnter(
-                          e,
-                          b,
-                          `t0_d${i + 1}`,
-                          `Ủ đầu · Ngày ${i + 1}`,
-                          t0[i] !== null && t0[i] !== undefined ? `${t0[i]}°C` : ''
-                        )
-                      }
-                      onMouseLeave={handleCellLeave}
-                      onClick={(e) => {
-                        if (b) {
-                          e.stopPropagation();
-                          onEditBatch(b, 0);
+                  {Array.from({ length: p0Days }, (_, i) => {
+                    const key = `t0_d${i + 1}`;
+                    const hasPhoto = b && Boolean(getFieldAuthor(b, key)?.photoId || getFieldAuthor(b, key)?.localPhoto);
+                    return (
+                      <td
+                        key={`c0-${i}`}
+                        onMouseEnter={(e) =>
+                          handleCellEnter(
+                            e,
+                            b,
+                            key,
+                            `Ủ đầu · Ngày ${i + 1}`,
+                            t0[i] !== null && t0[i] !== undefined ? `${t0[i]}°C` : ''
+                          )
                         }
-                      }}
-                      className={`border border-black px-1 ${b ? tempColorClass(t0[i]) : ''}`}
-                    >
-                      {b && t0[i] !== null && t0[i] !== undefined ? t0[i] : ''}
-                    </td>
-                  ))}
+                        onMouseLeave={handleCellLeave}
+                        onClick={(e) => handleTempCellClick(e, b, key, 0)}
+                        className={`relative border border-black px-1 ${b ? tempColorClass(t0[i]) : ''}`}
+                      >
+                        {b && t0[i] !== null && t0[i] !== undefined ? t0[i] : ''}
+                        {hasPhoto && (
+                          <span className="no-print absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </td>
+                    );
+                  })}
                   <td
                     onMouseEnter={(e) => handleCellEnter(e, b, 'turn1_date', 'Ngày đảo lần 1', formatShortDate(b?.turn1_date))}
                     onMouseLeave={handleCellLeave}
@@ -223,30 +249,32 @@ export default function FormSheetView({
                   >
                     {b ? formatShortDate(b.turn1_date) : ''}
                   </td>
-                  {Array.from({ length: p1Days }, (_, i) => (
-                    <td
-                      key={`c1-${i}`}
-                      onMouseEnter={(e) =>
-                        handleCellEnter(
-                          e,
-                          b,
-                          `t1_d${i + 1}`,
-                          `Sau đảo 1 · Ngày ${i + 1}`,
-                          t1[i] !== null && t1[i] !== undefined ? `${t1[i]}°C` : ''
-                        )
-                      }
-                      onMouseLeave={handleCellLeave}
-                      onClick={(e) => {
-                        if (b) {
-                          e.stopPropagation();
-                          onEditBatch(b, 1);
+                  {Array.from({ length: p1Days }, (_, i) => {
+                    const key = `t1_d${i + 1}`;
+                    const hasPhoto = b && Boolean(getFieldAuthor(b, key)?.photoId || getFieldAuthor(b, key)?.localPhoto);
+                    return (
+                      <td
+                        key={`c1-${i}`}
+                        onMouseEnter={(e) =>
+                          handleCellEnter(
+                            e,
+                            b,
+                            key,
+                            `Sau đảo 1 · Ngày ${i + 1}`,
+                            t1[i] !== null && t1[i] !== undefined ? `${t1[i]}°C` : ''
+                          )
                         }
-                      }}
-                      className={`border border-black px-1 ${b ? tempColorClass(t1[i]) : ''}`}
-                    >
-                      {b && t1[i] !== null && t1[i] !== undefined ? t1[i] : ''}
-                    </td>
-                  ))}
+                        onMouseLeave={handleCellLeave}
+                        onClick={(e) => handleTempCellClick(e, b, key, 1)}
+                        className={`relative border border-black px-1 ${b ? tempColorClass(t1[i]) : ''}`}
+                      >
+                        {b && t1[i] !== null && t1[i] !== undefined ? t1[i] : ''}
+                        {hasPhoto && (
+                          <span className="no-print absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </td>
+                    );
+                  })}
                   <td
                     onMouseEnter={(e) =>
                       handleCellEnter(
@@ -281,30 +309,32 @@ export default function FormSheetView({
                   >
                     {b ? formatShortDate(b.turn2_date) : ''}
                   </td>
-                  {Array.from({ length: p2Days }, (_, i) => (
-                    <td
-                      key={`c2-${i}`}
-                      onMouseEnter={(e) =>
-                        handleCellEnter(
-                          e,
-                          b,
-                          `t2_d${i + 1}`,
-                          `Sau đảo 2 · Ngày ${i + 1}`,
-                          t2[i] !== null && t2[i] !== undefined ? `${t2[i]}°C` : ''
-                        )
-                      }
-                      onMouseLeave={handleCellLeave}
-                      onClick={(e) => {
-                        if (b) {
-                          e.stopPropagation();
-                          onEditBatch(b, 2);
+                  {Array.from({ length: p2Days }, (_, i) => {
+                    const key = `t2_d${i + 1}`;
+                    const hasPhoto = b && Boolean(getFieldAuthor(b, key)?.photoId || getFieldAuthor(b, key)?.localPhoto);
+                    return (
+                      <td
+                        key={`c2-${i}`}
+                        onMouseEnter={(e) =>
+                          handleCellEnter(
+                            e,
+                            b,
+                            key,
+                            `Sau đảo 2 · Ngày ${i + 1}`,
+                            t2[i] !== null && t2[i] !== undefined ? `${t2[i]}°C` : ''
+                          )
                         }
-                      }}
-                      className={`border border-black px-1 ${b ? tempColorClass(t2[i]) : ''}`}
-                    >
-                      {b && t2[i] !== null && t2[i] !== undefined ? t2[i] : ''}
-                    </td>
-                  ))}
+                        onMouseLeave={handleCellLeave}
+                        onClick={(e) => handleTempCellClick(e, b, key, 2)}
+                        className={`relative border border-black px-1 ${b ? tempColorClass(t2[i]) : ''}`}
+                      >
+                        {b && t2[i] !== null && t2[i] !== undefined ? t2[i] : ''}
+                        {hasPhoto && (
+                          <span className="no-print absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </td>
+                    );
+                  })}
                   <td
                     onMouseEnter={(e) => handleCellEnter(e, b, 'turn3_date', 'Ngày đảo lần 3', formatShortDate(b?.turn3_date))}
                     onMouseLeave={handleCellLeave}
@@ -382,6 +412,12 @@ Nếu không có mốc trắng thì ghi: Để trống`}
               <span className="font-mono font-semibold text-emerald-300">{hoverInfo.value}</span>
               {hoverInfo.at && <span className="font-mono text-zinc-400">{hoverInfo.at}</span>}
             </div>
+            {hoverInfo.hasPhoto && (
+              <div className="mt-1 pt-1 border-t border-white/10 flex items-center gap-1 text-[10px] text-emerald-300 font-medium">
+                <Camera className="w-3 h-3 shrink-0" />
+                <span>Có ảnh bảng nhiệt độ — bấm ô để xem</span>
+              </div>
+            )}
             {hoverInfo.origBy && (
               <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-amber-300">
                 Nhập ban đầu: {hoverInfo.origBy}
@@ -390,6 +426,15 @@ Nếu không có mốc trắng thì ghi: Để trống`}
           </div>,
           document.body
         )}
+
+      <PhotoProofModal
+        open={photoViewer.open}
+        batch={photoViewer.batch}
+        photos={photoViewer.photos}
+        initialKey={photoViewer.initialKey}
+        onClose={() => setPhotoViewer((s) => ({ ...s, open: false }))}
+        onOpenBatchDetail={onEditBatch}
+      />
     </div>
   );
 }

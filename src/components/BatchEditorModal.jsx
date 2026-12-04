@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Thermometer, Calendar, CheckCircle2, Trash2, Lock, Plus, User } from 'lucide-react';
+import { X, Thermometer, Calendar, CheckCircle2, Trash2, Lock, Plus, User, Camera, AlertCircle, Check } from 'lucide-react';
 import { tr, trPair } from '../i18n';
 import PinDatePicker from './PinDatePicker';
+import PhotoProofModal from './PhotoProofModal';
 import {
   analyzeBatch,
   getPhaseTemps,
@@ -18,6 +19,11 @@ import {
   shortAuthorName,
   formatMetaTime,
 } from '../utils/compostWorkflow';
+import {
+  compressAndWatermarkTempPhoto,
+  collectBatchTempPhotos,
+  phaseShortLabel,
+} from '../utils/tempPhoto';
 
 const EMPTY_BATCH = (nextCode = 'MẺ-01') => ({
   batch_code: nextCode,
@@ -40,6 +46,7 @@ export default function BatchEditorModal({
   allBatches = [],
   initialTab = null,
   lang,
+  user = null,
   canDelete,
   canEditLocked = false,
   onClose,
@@ -52,6 +59,14 @@ export default function BatchEditorModal({
   const [focusedTemp, setFocusedTemp] = useState({ phase: 0, day: 1 });
   const [saving, setSaving] = useState(false);
 
+  const [pendingPhotos, setPendingPhotos] = useState({});
+  const [photoBusyKey, setPhotoBusyKey] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const [photoViewer, setPhotoViewer] = useState({ open: false, initialKey: null });
+  const captureTargetRef = useRef(null);
+  const cameraInputRef = useRef(null);
+
+  const requirePhoto = user?.role === 'worker' || !canEditLocked;
   const isLocked = (fieldKey) => isFieldLockedForUser(batch, fieldKey, canEditLocked);
 
   function firstUnlockedDay(phaseIdx, count, sourceBatch) {
@@ -71,6 +86,10 @@ export default function BatchEditorModal({
 
   useEffect(() => {
     if (!open) return;
+    setPendingPhotos({});
+    setPhotoBusyKey('');
+    setPhotoError('');
+    setPhotoViewer({ open: false, initialKey: null });
     if (batch) {
       const t0 = getPhaseTemps(batch, 0);
       const t1 = getPhaseTemps(batch, 1);
@@ -167,26 +186,119 @@ export default function BatchEditorModal({
     setFocusedTemp({ phase: phaseIdx, day: targetDay + 1 });
   }
 
+  function triggerCameraForDay(phaseIdx, dayNum) {
+    captureTargetRef.current = { phaseIdx, dayNum };
+    setPhotoError('');
+    cameraInputRef.current?.click();
+  }
+
+  async function handleCameraFileChange(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = captureTargetRef.current;
+    if (!file || !target) return;
+    const key = `t${target.phaseIdx}_d${target.dayNum}`;
+    const currentTemp = (form[`t${target.phaseIdx}_temps`] || [])[target.dayNum - 1] ?? '';
+    setPhotoBusyKey(key);
+    setPhotoError('');
+    try {
+      const dataUrl = await compressAndWatermarkTempPhoto(file, {
+        batchCode: form.batch_code,
+        location: form.location,
+        dayLabel: phaseShortLabel(target.phaseIdx, target.dayNum, 'vi'),
+        tempVal: currentTemp,
+        authorName: user?.full_name || user?.username || '',
+      });
+      setPendingPhotos((prev) => ({ ...prev, [key]: dataUrl }));
+    } catch {
+      setPhotoError(
+        trPair(
+          lang,
+          'Không thể đọc ảnh vừa chụp, vui lòng thử lại!',
+          'ບໍ່ສາມາດອ່ານຮູບທີ່ຖ່າຍໄດ້, ກະລຸນາລອງໃໝ່!'
+        )
+      );
+    } finally {
+      setPhotoBusyKey('');
+    }
+  }
+
+  function isTempNewlyChanged(phaseIdx, dayNum, nextVal) {
+    if (!isFilled(nextVal)) return false;
+    const prevArr = batch ? getPhaseTemps(batch, phaseIdx) : [];
+    const prevVal = prevArr[dayNum - 1] ?? null;
+    const nextNum = Number(String(nextVal).replace(',', '.'));
+    if (!Number.isFinite(nextNum)) return false;
+    return String(prevVal ?? '') !== String(nextNum);
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
+    setPhotoError('');
+
+    const cleanArr = (arr) => {
+      const mapped = (arr || []).map((v) =>
+        isFilled(v) ? Number(String(v).replace(',', '.')) : null
+      );
+      while (mapped.length > 0 && mapped[mapped.length - 1] === null) mapped.pop();
+      return mapped;
+    };
+
+    const nextArrays = [
+      cleanArr(form.t0_temps),
+      cleanArr(form.t1_temps),
+      cleanArr(form.t2_temps),
+    ];
+
+    if (requirePhoto) {
+      const missing = [];
+      for (let p = 0; p < 3; p++) {
+        const prevArr = batch ? getPhaseTemps(batch, p) : [];
+        nextArrays[p].forEach((val, idx) => {
+          if (val !== null && String(prevArr[idx] ?? '') !== String(val)) {
+            const key = `t${p}_d${idx + 1}`;
+            const existingMeta = getFieldAuthor(batch, key);
+            if (!pendingPhotos[key] && !existingMeta?.photoId && !existingMeta?.localPhoto) {
+              missing.push({ phaseIdx: p, dayNum: idx + 1, label: phaseShortLabel(p, idx + 1, lang) });
+            }
+          }
+        });
+      }
+      if (missing.length > 0) {
+        setActiveTab(missing[0].phaseIdx);
+        setFocusedTemp({ phase: missing[0].phaseIdx, day: missing[0].dayNum });
+        setPhotoError(
+          trPair(
+            lang,
+            `Bắt buộc chụp ảnh bảng nhiệt độ cho: ${missing.map((m) => m.label).join(', ')}`,
+            `ຕ້ອງຖ່າຍຮູບໜ້າຈໍອຸນຫະພູມສຳລັບ: ${missing.map((m) => m.label).join(', ')}`
+          )
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     try {
-      const cleanArr = (arr) => {
-        const mapped = (arr || []).map((v) =>
-          isFilled(v) ? Number(String(v).replace(',', '.')) : null
-        );
-        while (mapped.length > 0 && mapped[mapped.length - 1] === null) mapped.pop();
-        return mapped;
-      };
       const payload = {
         ...form,
-        t0_temps: cleanArr(form.t0_temps),
-        t1_temps: cleanArr(form.t1_temps),
-        t2_temps: cleanArr(form.t2_temps),
+        t0_temps: nextArrays[0],
+        t1_temps: nextArrays[1],
+        t2_temps: nextArrays[2],
       };
       // Remove stale individual tX_dN fields so arrays are the single source of truth
       for (const k of Object.keys(payload)) {
         if (/^t[012]_d\d+$/.test(k)) delete payload[k];
+      }
+      const validPhotos = {};
+      for (const [k, dataUrl] of Object.entries(pendingPhotos)) {
+        const m = k.match(/^t([012])_d(\d+)$/);
+        if (m && nextArrays[Number(m[1])]?.[Number(m[2]) - 1] !== null && nextArrays[Number(m[1])]?.[Number(m[2]) - 1] !== undefined) {
+          validPhotos[k] = dataUrl;
+        }
+      }
+      if (Object.keys(validPhotos).length > 0) {
+        payload.temp_photos = validPhotos;
       }
       await onSave(payload);
       onClose();
@@ -211,6 +323,10 @@ export default function BatchEditorModal({
   ];
 
   const quickTemps = buildTempPresets(analysis.latestTemp);
+  const allBatchPhotos = collectBatchTempPhotos(
+    { ...(batch || {}), ...form, field_meta: batch?.field_meta || {} },
+    pendingPhotos
+  );
 
   function renderAuthorTag(fieldKey, compact = false) {
     const meta = getFieldAuthor(batch, fieldKey);
@@ -284,6 +400,12 @@ export default function BatchEditorModal({
             const locked = isLocked(key);
             const val = temps[d - 1] ?? '';
             const isFocused = focusedTemp.phase === phaseIdx && focusedTemp.day === d;
+            const meta = getFieldAuthor(batch, key);
+            const hasSavedPhoto = Boolean(meta?.photoId || meta?.localPhoto);
+            const pendingImg = pendingPhotos[key] || null;
+            const hasAnyPhoto = hasSavedPhoto || Boolean(pendingImg);
+            const needsNewPhoto = !locked && isTempNewlyChanged(phaseIdx, d, val);
+            const isMissingReq = requirePhoto && needsNewPhoto && !hasAnyPhoto;
 
             return (
               <div
@@ -292,16 +414,33 @@ export default function BatchEditorModal({
                 className={`p-2.5 rounded-xl border transition ${
                   locked
                     ? 'bg-zinc-100/70 border-zinc-200/70'
+                    : isMissingReq
+                    ? 'bg-amber-50/40 border-amber-400'
                     : isFocused
                     ? 'bg-white border-zinc-900 ring-2 ring-zinc-900/5'
                     : 'bg-white border-zinc-200/80'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-zinc-500">
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <label className="text-[11px] font-medium text-zinc-500 truncate">
                     {dayLabelPrefix} {d}
                   </label>
-                  {locked && <Lock className="w-3 h-3 text-zinc-400" />}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {hasAnyPhoto && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPhotoViewer({ open: true, initialKey: key });
+                        }}
+                        title={trPair(lang, 'Xem ảnh bảng nhiệt độ', 'ເບິ່ງຮູບໜ້າຈໍອຸນຫະພູມ')}
+                        className="p-0.5 rounded-md text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {locked && <Lock className="w-3 h-3 text-zinc-400" />}
+                  </div>
                 </div>
                 <div className="relative">
                   <input
@@ -323,6 +462,34 @@ export default function BatchEditorModal({
                     °C
                   </span>
                 </div>
+                {!locked && isFilled(val) && (
+                  <button
+                    type="button"
+                    disabled={photoBusyKey === key}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerCameraForDay(phaseIdx, d);
+                    }}
+                    className={`mt-1.5 w-full px-2 py-1 rounded-lg text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer ${
+                      pendingImg
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : isMissingReq
+                        ? 'bg-amber-500 text-white hover:bg-amber-600'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                    }`}
+                  >
+                    {pendingImg ? <Check className="w-3 h-3 shrink-0" /> : <Camera className="w-3 h-3 shrink-0" />}
+                    <span className="truncate">
+                      {photoBusyKey === key
+                        ? '...'
+                        : pendingImg
+                        ? trPair(lang, 'Đã chụp · Chụp lại', 'ຖ່າຍແລ້ວ · ຖ່າຍໃໝ່')
+                        : isMissingReq
+                        ? trPair(lang, 'Chụp ảnh *', 'ຖ່າຍຮູບ *')
+                        : trPair(lang, 'Chụp ảnh', 'ຖ່າຍຮູບ')}
+                    </span>
+                  </button>
+                )}
                 {val !== '' && renderAuthorTag(key, true)}
               </div>
             );
@@ -372,13 +539,27 @@ export default function BatchEditorModal({
                 : tr(lang, 'newBatch')}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {allBatchPhotos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhotoViewer({ open: true, initialKey: null })}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold cursor-pointer transition"
+              >
+                <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  {trPair(lang, 'Ảnh', 'ຮູບ')} ({allBatchPhotos.length})
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Quick Next-Step Banner */}
@@ -418,20 +599,44 @@ export default function BatchEditorModal({
                     );
                   })}
                 </div>
-                <div className="relative">
-                  <Thermometer className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="number"
-                    step="0.1"
-                    inputMode="decimal"
-                    placeholder="VD: 62.5"
-                    value={(form[`t${nextField.phaseIdx}_temps`] || [])[nextField.dayNum - 1] ?? ''}
-                    onChange={(e) => updateTemp(nextField.phaseIdx, nextField.dayNum, e.target.value)}
-                    className="w-full pl-9 pr-12 py-2 rounded-xl pin-input text-base font-semibold"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-zinc-400">
-                    °C
-                  </span>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Thermometer className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="number"
+                      step="0.1"
+                      inputMode="decimal"
+                      placeholder="VD: 62.5"
+                      value={(form[`t${nextField.phaseIdx}_temps`] || [])[nextField.dayNum - 1] ?? ''}
+                      onChange={(e) => updateTemp(nextField.phaseIdx, nextField.dayNum, e.target.value)}
+                      className="w-full pl-9 pr-12 py-2 rounded-xl pin-input text-base font-semibold"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-zinc-400">
+                      °C
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => triggerCameraForDay(nextField.phaseIdx, nextField.dayNum)}
+                    className={`h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                      pendingPhotos[`t${nextField.phaseIdx}_d${nextField.dayNum}`]
+                        ? 'bg-emerald-600 text-white'
+                        : requirePhoto
+                        ? 'bg-amber-500 text-white hover:bg-amber-600'
+                        : 'bg-white border border-zinc-200 text-zinc-700 hover:border-zinc-400'
+                    }`}
+                  >
+                    {pendingPhotos[`t${nextField.phaseIdx}_d${nextField.dayNum}`] ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <Camera className="w-4 h-4" />
+                    )}
+                    <span>
+                      {pendingPhotos[`t${nextField.phaseIdx}_d${nextField.dayNum}`]
+                        ? trPair(lang, 'Đã chụp', 'ຖ່າຍແລ້ວ')
+                        : trPair(lang, 'Chụp bảng *', 'ຖ່າຍຮູບ *')}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}
@@ -800,6 +1005,13 @@ export default function BatchEditorModal({
             </div>
           )}
 
+          {photoError && (
+            <div className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+              <span>{photoError}</span>
+            </div>
+          )}
+
           {isEditing && !canEditLocked && (
             <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
               <Lock className="w-3 h-3 shrink-0" />
@@ -848,6 +1060,24 @@ export default function BatchEditorModal({
             </div>
           </div>
         </form>
+
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleCameraFileChange}
+          className="hidden"
+        />
+
+        <PhotoProofModal
+          open={photoViewer.open}
+          batch={{ ...(batch || {}), ...form }}
+          photos={allBatchPhotos}
+          initialKey={photoViewer.initialKey}
+          lang={lang}
+          onClose={() => setPhotoViewer({ open: false, initialKey: null })}
+        />
       </div>
     </div>,
     document.body
