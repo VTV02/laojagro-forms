@@ -324,20 +324,18 @@ export async function initDb() {
     );
   }
 
-  // Seed default users if empty
+  // Seed ONLY the single root admin account if database has no users yet.
+  // All other department managers & workers are created manually by Admin inside the app.
   const userCount = (await dbGet('SELECT COUNT(*) AS cnt FROM users'))?.cnt || 0;
   if (userCount === 0) {
-    const sql = `
-      INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `;
-    await dbBatch([
-      { sql, args: [crypto.randomUUID(), 'admin', hashPassword('admin123'), 'Ban Giám Đốc / ຜູ້ບໍລິຫານລະບົບ', 'admin', null, 'both'] },
-      { sql, args: [crypto.randomUUID(), 'quanly', hashPassword('123456'), 'Trưởng Ban Kỹ Thuật / ຫົວໜ້າພະແນກເຕັກນິກ', 'manager', 'dept-tc', 'vi'] },
-      { sql, args: [crypto.randomUUID(), 'congnhan', hashPassword('123456'), 'Nhân viên Kỹ thuật ủ phân / ພະນັກງານເຕັກນິກ', 'worker', 'dept-tc', 'lo'] },
-    ]);
-  } else {
-    await dbRun(`UPDATE users SET department_id = 'dept-tc' WHERE username IN ('quanly', 'congnhan') AND department_id IS NULL`);
+    const adminUser = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+    const adminPass = (process.env.ADMIN_PASSWORD || 'admin123').trim();
+    const adminName = (process.env.ADMIN_FULL_NAME || 'Quản trị viên · Ban Kỹ thuật VNM - Lao Jagro').trim();
+    await dbRun(
+      `INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang)
+       VALUES (?, ?, ?, ?, 'admin', NULL, 'both')`,
+      [crypto.randomUUID(), adminUser, hashPassword(adminPass), adminName]
+    );
   }
 
   // Seed sample batches if empty (disabled on production with SEED_SAMPLE_DATA=false)

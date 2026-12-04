@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Globe, Building2 } from 'lucide-react';
+import { ArrowRight, Globe } from 'lucide-react';
 import { tr, trPair } from '../i18n';
 
 export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
@@ -100,7 +100,7 @@ export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="admin / quanly / congnhan"
+              placeholder={trPair(lang, 'Nhập tên đăng nhập', 'ປ້ອນຊື່ຜູ້ໃຊ້')}
               className="w-full px-3.5 py-2.5 rounded-xl pin-input text-sm text-zinc-900 placeholder:text-zinc-400"
             />
           </div>
@@ -134,35 +134,10 @@ export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
           </button>
         </form>
 
-        {/* Quick Department Role Switcher (1-tap direct login) */}
-        <div className="mt-6 pt-5 border-t border-zinc-100">
-          <p className="text-[11px] font-medium text-zinc-400 mb-2.5 flex items-center gap-1.5">
-            <Building2 className="w-3.5 h-3.5 text-zinc-400" />
-            {tr(lang, 'quickDemoAccounts')}
+        <div className="mt-6 pt-4 border-t border-zinc-100 text-center">
+          <p className="text-[11px] font-medium text-zinc-400">
+            Phát triển bởi Ban Kỹ thuật VNM - Lao Jagro
           </p>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { u: 'admin', p: 'admin123', badge: 'ALL', role: 'Ban Giám Đốc' },
-              { u: 'quanly', p: '123456', badge: 'TC', role: 'QL Kỹ Thuật' },
-              { u: 'congnhan', p: '123456', badge: 'TC', role: 'NV Kỹ Thuật' },
-            ].map((acc) => (
-              <button
-                key={acc.u}
-                type="button"
-                disabled={loading}
-                onClick={() => loginWith(acc.u, acc.p)}
-                className="p-2.5 rounded-xl border border-zinc-200/80 hover:border-zinc-900 hover:bg-zinc-50/80 text-left transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-semibold text-zinc-900">{acc.u}</span>
-                  <span className="px-1.5 py-0.2 rounded bg-zinc-100 text-zinc-600 font-mono text-[9px] font-bold">
-                    {acc.badge}
-                  </span>
-                </div>
-                <div className="text-[10px] text-zinc-500 mt-0.5 truncate">{acc.role}</div>
-              </button>
-            ))}
-          </div>
         </div>
       </div>
     </div>

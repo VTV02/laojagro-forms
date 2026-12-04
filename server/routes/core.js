@@ -231,17 +231,19 @@ router.put(
     if (!VALID_ROLES.includes(requestedRole)) {
       return res.status(400).json({ error: 'Vai trò không hợp lệ' });
     }
+    const rootAdminUsername = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+    const isRootAdmin = target.username === rootAdminUsername;
     const fullName = req.body.full_name !== undefined ? String(req.body.full_name).trim() : target.full_name;
-    const role = target.username === 'admin' ? 'admin' : requestedRole;
+    const role = isRootAdmin ? 'admin' : requestedRole;
     const deptId =
-      target.username === 'admin' || role === 'admin'
+      isRootAdmin || role === 'admin'
         ? null
         : req.body.department_id !== undefined
         ? req.body.department_id || null
         : target.department_id;
     const lang = req.body.preferred_lang !== undefined ? req.body.preferred_lang : target.preferred_lang;
     const active =
-      target.username === 'admin'
+      isRootAdmin
         ? 1
         : req.body.active !== undefined
         ? req.body.active
