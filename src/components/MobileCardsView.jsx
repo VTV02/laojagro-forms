@@ -243,16 +243,16 @@ export default function MobileCardsView({
                 )}
               </div>
 
-              {/* Thumb-Sized Bottom Action Row (h-10 on mobile!) */}
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <div className="flex items-center gap-2 flex-1 min-w-0">
+              {/* Thumb-Sized Bottom Action Row (wraps cleanly on narrow bilingual screens) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {info.nextField ? (
                     <button
                       type="button"
                       onClick={() =>
                         openQuickSheet(batch, info.nextField, info.latestTemp)
                       }
-                      className="pin-btn-primary h-10 sm:h-9 px-3.5 rounded-xl text-xs font-medium cursor-pointer truncate"
+                      className="pin-btn-primary h-10 sm:h-9 px-3.5 rounded-xl text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {trPair(
                         lang,
@@ -276,7 +276,7 @@ export default function MobileCardsView({
                           info.latestTemp,
                         )
                       }
-                      className="h-10 sm:h-9 px-3.5 rounded-xl text-xs font-medium border bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 active:bg-zinc-50 transition cursor-pointer shrink-0"
+                      className="h-10 sm:h-9 px-3 rounded-xl text-xs font-medium border bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 active:bg-zinc-50 transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {trPair(
                         lang,
@@ -290,7 +290,7 @@ export default function MobileCardsView({
                 <button
                   type="button"
                   onClick={() => onEditBatch(batch)}
-                  className="h-10 sm:h-9 px-2 -mr-1 inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-950 active:text-zinc-950 transition cursor-pointer shrink-0"
+                  className="h-9 px-2 -mr-1 ml-auto inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-950 active:text-zinc-950 transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <span>{tr(lang, "editFull")}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />

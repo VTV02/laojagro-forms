@@ -225,12 +225,22 @@ export default function BatchEditorModal({
         : '',
     ].filter(Boolean);
 
+    if (compact) {
+      return (
+        <div title={titleParts.join(' · ')} className="mt-1.5 space-y-0.5 leading-tight">
+          <div className="flex items-center gap-1 text-[10px] text-zinc-500 font-medium">
+            <User className="w-2.5 h-2.5 shrink-0 text-zinc-400" />
+            <span className="truncate">{displayName}</span>
+          </div>
+          {timeStr && <div className="pl-3.5 font-mono text-[9.5px] text-zinc-400">{timeStr}</div>}
+        </div>
+      );
+    }
+
     return (
       <div
         title={titleParts.join(' · ')}
-        className={`flex items-center gap-1 text-[10px] text-zinc-400 leading-tight ${
-          compact ? 'mt-1.5' : 'mt-1.5'
-        }`}
+        className="mt-1.5 flex items-center gap-1 text-[10px] text-zinc-400 leading-tight"
       >
         <User className="w-2.5 h-2.5 shrink-0 text-zinc-400" />
         <span className="truncate font-medium text-zinc-500">{displayName}</span>
