@@ -67,3 +67,21 @@ Render Free tự ngủ sau 15 phút không có người vào (khiến lần mở
    - **iPhone (Safari)**: Mở link → Chia sẻ → **Thêm vào Màn hình chính** (sẽ hiện icon Logo Lao-Jagro sắc nét).
    - **Android (Chrome)**: Mở link → bấm **Cài đặt ứng dụng**.
 4. Sao lưu dữ liệu định kỳ: Admin có thể tải file sao lưu JSON bất kỳ lúc nào qua `/api/admin/backup` (kèm Bearer token).
+
+---
+
+## Bước 6: Đưa qua Cloudflare Pages (Khắc phục 100% lỗi mạng 4G không tìm thấy `.onrender.com`)
+
+Dự án đã tích hợp sẵn **Cloudflare Pages Functions** tại `functions/api/[[path]].js` và `public/_headers`:
+- Toàn bộ giao diện PWA được phục vụ trực tiếp từ mạng CDN Cloudflare (có cả IPv4 + IPv6, mở tức thì).
+- Mọi yêu cầu `/api/*` được Cloudflare proxy ngầm về backend Render (`https://laojagro-forms.onrender.com`), nên điện thoại dùng 4G **không bao giờ phải phân giải tên miền `.onrender.com`**.
+
+**Cách triển khai miễn phí trên Cloudflare Pages (2 phút):**
+1. Vào **https://dash.cloudflare.com** → đăng nhập (miễn phí, không cần thẻ).
+2. Menu trái chọn **Workers & Pages** → bấm **Create** → chọn tab **Pages** → **Connect to Git**.
+3. Chọn repo **`VTV02/laojagro-forms`**, cấu hình build:
+   - **Project name:** `laojagro-forms`
+   - **Production branch:** `main`
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+4. Bấm **Save and Deploy** → chờ ~1 phút là có ngay link **`https://laojagro-forms.pages.dev`** (hỗ trợ gắn thêm Custom Domain miễn phí trong mục **Custom domains** nếu công ty có tên miền riêng).
