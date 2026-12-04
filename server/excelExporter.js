@@ -1,10 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TEMPLATE_PATH = path.join(__dirname, 'templates', 'G-LJ-TC-08-F1.xlsx');
+import { TEMPLATE_BASE64 } from './templates/gLjTc08F1Base64.js';
 
 function colToLetter(n) {
   let s = '';
@@ -398,7 +393,7 @@ export async function generateCompostExcel(batches, options = {}) {
     pageMode = 'expand',
   } = options;
 
-  const templateBuf = fs.readFileSync(TEMPLATE_PATH);
+  const templateBuf = Buffer.from(TEMPLATE_BASE64, 'base64');
   const zip = await JSZip.loadAsync(templateBuf);
 
   let sharedStringsXml = await zip.file('xl/sharedStrings.xml').async('string');

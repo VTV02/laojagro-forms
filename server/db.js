@@ -2,43 +2,87 @@ import { createClient } from '@libsql/client';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DATA_DIR = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : path.join(__dirname, '..', 'data');
+let runtimeEnv = {};
 
-export const TURSO_URL = (process.env.TURSO_DATABASE_URL || '').trim();
-export const TURSO_TOKEN = (process.env.TURSO_AUTH_TOKEN || '').trim();
-export const isTurso = Boolean(TURSO_URL);
-
-if (!isTurso) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+export function configureRuntimeEnv(envObj) {
+  if (envObj && typeof envObj === 'object') {
+    runtimeEnv = envObj;
+  }
 }
 
-export const DB_PATH = path.join(DATA_DIR, 'compost_log.sqlite');
+export function getEnv(key, fallback = '') {
+  const val = runtimeEnv[key] ?? (typeof process !== 'undefined' ? process.env?.[key] : undefined);
+  if (val === undefined || val === null || val === '') return fallback;
+  return String(val).trim();
+}
 
-export const client = isTurso
-  ? createClient({
-      url: TURSO_URL,
-      authToken: TURSO_TOKEN || undefined,
-    })
-  : createClient({
-      url: `file:${DB_PATH}`,
-    });
+export function isTursoMode() {
+  return Boolean(getEnv('TURSO_DATABASE_URL'));
+}
 
-// JWT / HMAC token signing secret
-let JWT_SECRET = process.env.JWT_SECRET ? String(process.env.JWT_SECRET).trim() : '';
-if (!JWT_SECRET) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const SECRET_FILE = path.join(DATA_DIR, '.jwt_secret');
-  if (fs.existsSync(SECRET_FILE)) {
-    JWT_SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
-  } else {
-    JWT_SECRET = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SECRET_FILE, JWT_SECRET, { mode: 0o600 });
+export function getDataDir() {
+  const configured = getEnv('DATA_DIR');
+  if (configured) return path.resolve(configured);
+  return path.resolve('data');
+}
+
+export function getDbPath() {
+  return path.join(getDataDir(), 'compost_log.sqlite');
+}
+
+let _client = null;
+let _clientKey = '';
+
+function getClient() {
+  const tursoUrl = getEnv('TURSO_DATABASE_URL');
+  const tursoToken = getEnv('TURSO_AUTH_TOKEN');
+  if (tursoUrl) {
+    // Use HTTPS transport for Turso so Cloudflare Workers never holds cross-request WebSockets
+    const httpUrl = tursoUrl.replace(/^libsql:\/\//i, 'https://');
+    const key = `${httpUrl}|${tursoToken.slice(0, 8)}`;
+    if (!_client || _clientKey !== key) {
+      _client = createClient({
+        url: httpUrl,
+        authToken: tursoToken || undefined,
+      });
+      _clientKey = key;
+    }
+    return _client;
   }
+
+  const dbPath = getDbPath();
+  const key = `file:${dbPath}`;
+  if (!_client || _clientKey !== key) {
+    fs.mkdirSync(getDataDir(), { recursive: true });
+    _client = createClient({ url: key });
+    _clientKey = key;
+  }
+  return _client;
+}
+
+// JWT / HMAC token signing secret (lazy so Workers env bindings are ready)
+let _cachedJwtSecret = '';
+function getJwtSecret() {
+  const envSecret = getEnv('JWT_SECRET');
+  if (envSecret) return envSecret;
+  if (_cachedJwtSecret) return _cachedJwtSecret;
+
+  if (!isTursoMode()) {
+    const dataDir = getDataDir();
+    fs.mkdirSync(dataDir, { recursive: true });
+    const secretFile = path.join(dataDir, '.jwt_secret');
+    if (fs.existsSync(secretFile)) {
+      _cachedJwtSecret = fs.readFileSync(secretFile, 'utf8').trim();
+      return _cachedJwtSecret;
+    }
+    _cachedJwtSecret = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, _cachedJwtSecret, { mode: 0o600 });
+    return _cachedJwtSecret;
+  }
+
+  _cachedJwtSecret = crypto.randomBytes(32).toString('hex');
+  return _cachedJwtSecret;
 }
 
 export function hashPassword(password) {
@@ -62,14 +106,14 @@ export function signToken(payload) {
     exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(data)).toString('base64url');
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(encoded).digest('base64url');
+  const sig = crypto.createHmac('sha256', getJwtSecret()).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
 export function verifyToken(token) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
   const [encoded, sig] = token.split('.');
-  const expected = crypto.createHmac('sha256', JWT_SECRET).update(encoded).digest('base64url');
+  const expected = crypto.createHmac('sha256', getJwtSecret()).update(encoded).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
@@ -94,34 +138,38 @@ function rowToObj(columns, row) {
 }
 
 export async function dbAll(sql, args = []) {
-  const rs = await client.execute({ sql, args });
+  const rs = await getClient().execute({ sql, args });
   return rs.rows.map((r) => rowToObj(rs.columns, r));
 }
 
 export async function dbGet(sql, args = []) {
-  const rs = await client.execute({ sql, args });
+  const rs = await getClient().execute({ sql, args });
   if (!rs.rows.length) return null;
   return rowToObj(rs.columns, rs.rows[0]);
 }
 
 export async function dbRun(sql, args = []) {
-  return client.execute({ sql, args });
+  return getClient().execute({ sql, args });
 }
 
 export async function dbExec(sql) {
-  return client.executeMultiple(sql);
+  return getClient().executeMultiple(sql);
 }
 
 export async function dbBatch(statements) {
-  return client.batch(statements, 'write');
+  return getClient().batch(statements, 'write');
 }
 
 export async function closeDb() {
   try {
-    if (!isTurso) {
-      await client.execute('PRAGMA wal_checkpoint(TRUNCATE);');
+    if (_client) {
+      if (!isTursoMode()) {
+        await _client.execute('PRAGMA wal_checkpoint(TRUNCATE);');
+      }
+      _client.close();
+      _client = null;
+      _clientKey = '';
     }
-    client.close();
   } catch {
     // ignore close errors during shutdown
   }
@@ -140,8 +188,28 @@ function trimTrailingNulls(arr) {
   return out;
 }
 
+let _initDone = false;
+
+export async function initDbOnce() {
+  if (_initDone) return;
+  // Fast path on already-initialized Turso DB: single roundtrip check
+  if (isTursoMode()) {
+    try {
+      const u = await dbGet('SELECT id FROM users LIMIT 1');
+      if (u) {
+        _initDone = true;
+        return;
+      }
+    } catch {
+      // Tables not initialized yet — fall through to full initDb()
+    }
+  }
+  await initDb();
+  _initDone = true;
+}
+
 export async function initDb() {
-  if (!isTurso) {
+  if (!isTursoMode()) {
     await dbRun('PRAGMA journal_mode = WAL;');
     await dbRun('PRAGMA busy_timeout = 5000;');
   }
@@ -328,9 +396,9 @@ export async function initDb() {
   // All other department managers & workers are created manually by Admin inside the app.
   const userCount = (await dbGet('SELECT COUNT(*) AS cnt FROM users'))?.cnt || 0;
   if (userCount === 0) {
-    const adminUser = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
-    const adminPass = (process.env.ADMIN_PASSWORD || 'admin123').trim();
-    const adminName = (process.env.ADMIN_FULL_NAME || 'Quản trị viên · Ban Kỹ thuật VNM - Lao Jagro').trim();
+    const adminUser = getEnv('ADMIN_USERNAME', 'admin').toLowerCase();
+    const adminPass = getEnv('ADMIN_PASSWORD', 'admin123');
+    const adminName = getEnv('ADMIN_FULL_NAME', 'Quản trị viên · Ban Kỹ thuật VNM - Lao Jagro');
     await dbRun(
       `INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang)
        VALUES (?, ?, ?, ?, 'admin', NULL, 'both')`,
@@ -340,7 +408,7 @@ export async function initDb() {
 
   // Seed sample batches if empty (disabled on production with SEED_SAMPLE_DATA=false)
   const batchCount = (await dbGet('SELECT COUNT(*) AS cnt FROM compost_batches'))?.cnt || 0;
-  if (batchCount === 0 && process.env.SEED_SAMPLE_DATA !== 'false') {
+  if (batchCount === 0 && getEnv('SEED_SAMPLE_DATA', 'true') !== 'false') {
     const sql = `
       INSERT INTO compost_batches (
         id, department_id, form_code, is_pinned, batch_code, location, year, start_date,
@@ -454,7 +522,7 @@ export async function exportJsonBackup() {
   ]);
   return {
     exported_at: new Date().toISOString(),
-    storage_mode: isTurso ? 'turso' : 'local_sqlite',
+    storage_mode: isTursoMode() ? 'turso' : 'local_sqlite',
     departments,
     form_definitions,
     users,

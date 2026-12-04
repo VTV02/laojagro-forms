@@ -1,35 +1,15 @@
-import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initDb, closeDb, isTurso } from './db.js';
-import coreRoutes from './routes/core.js';
-import { mountFormModules } from './modules/registry.js';
+import { initDb, closeDb, isTursoMode } from './db.js';
+import { createApiApp } from './app.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
-const app = express();
-app.set('trust proxy', 1);
-app.disable('x-powered-by');
-app.use(express.json({ limit: '5mb' }));
-
-// 1. Platform Core Routes (Auth, Departments, Form Registry, Users, Audit Logs)
-app.use('/api', coreRoutes);
-
-// 2. Pluggable Department Form Modules (compost_f1, and future LP/WH/QC/TC forms)
-mountFormModules(app);
-
-// Global JSON error handler for async routes
-app.use((err, req, res, _next) => {
-  console.error('Server error:', err);
-  if (req.path.startsWith('/api/')) {
-    return res.status(500).json({ error: err.message || 'Internal Server Error' });
-  }
-  res.status(500).send('Internal Server Error');
-});
+const app = createApiApp();
 
 async function startServer() {
   await initDb();
@@ -57,9 +37,9 @@ async function startServer() {
     };
 
     if (fs.existsSync(publicPath)) {
-      app.use(express.static(publicPath, { setHeaders: setCacheHeaders }));
+      app.use(expressStatic(publicPath, setCacheHeaders));
     }
-    app.use(express.static(distPath, { setHeaders: setCacheHeaders }));
+    app.use(expressStatic(distPath, setCacheHeaders));
     app.get('*', (req, res) => {
       if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' });
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -68,7 +48,7 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    const mode = isTurso ? 'Turso Cloud SQLite' : 'Local SQLite';
+    const mode = isTursoMode() ? 'Turso Cloud SQLite' : 'Local SQLite';
     console.log(`Lao-Jagro Multi-Department Form System (${mode}) running at http://localhost:${PORT}`);
   });
 
@@ -83,6 +63,11 @@ async function startServer() {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+import express from 'express';
+function expressStatic(dir, setHeaders) {
+  return express.static(dir, { setHeaders });
 }
 
 startServer().catch((err) => {

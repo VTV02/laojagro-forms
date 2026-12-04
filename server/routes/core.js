@@ -5,8 +5,9 @@ import {
   dbAll,
   dbGet,
   dbRun,
-  DB_PATH,
-  isTurso,
+  getDbPath,
+  getEnv,
+  isTursoMode,
   exportJsonBackup,
   hashPassword,
   verifyPassword,
@@ -26,7 +27,7 @@ router.get(
     await dbGet('SELECT 1 AS ok');
     res.json({
       ok: true,
-      storage: isTurso ? 'turso' : 'local_sqlite',
+      storage: isTursoMode() ? 'turso' : 'local_sqlite',
       time: new Date().toISOString(),
     });
   })
@@ -231,7 +232,7 @@ router.put(
     if (!VALID_ROLES.includes(requestedRole)) {
       return res.status(400).json({ error: 'Vai trò không hợp lệ' });
     }
-    const rootAdminUsername = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
+    const rootAdminUsername = getEnv('ADMIN_USERNAME', 'admin').toLowerCase();
     const isRootAdmin = target.username === rootAdminUsername;
     const fullName = req.body.full_name !== undefined ? String(req.body.full_name).trim() : target.full_name;
     const role = isRootAdmin ? 'admin' : requestedRole;
@@ -298,19 +299,20 @@ router.get(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    if (isTurso || req.query.format === 'json') {
+    if (isTursoMode() || req.query.format === 'json') {
       const snapshot = await exportJsonBackup();
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="laojagro-backup-${stamp}.json"`);
       return res.send(JSON.stringify(snapshot, null, 2));
     }
+    const dbPath = getDbPath();
     await dbRun('PRAGMA wal_checkpoint(TRUNCATE);');
-    if (!fs.existsSync(DB_PATH)) {
+    if (!fs.existsSync(dbPath)) {
       return res.status(404).json({ error: 'Database file not found' });
     }
     res.setHeader('Content-Type', 'application/x-sqlite3');
     res.setHeader('Content-Disposition', `attachment; filename="laojagro-backup-${stamp}.sqlite"`);
-    res.sendFile(DB_PATH);
+    res.sendFile(dbPath);
   })
 );
 

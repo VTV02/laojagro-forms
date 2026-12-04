@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "NODE_ENV=development node --no-warnings server/index.js",
     "build": "vite build",
+    "build:worker": "esbuild server/worker.js --bundle --format=esm --platform=node --target=es2022 --alias:@libsql/client=@libsql/client/web --external:cloudflare:workers --external:cloudflare:node --external:node:async_hooks --external:node:buffer --external:node:crypto --external:node:events --external:node:fs --external:node:http --external:node:https --external:node:module --external:node:net --external:node:os --external:node:path --external:node:process --external:node:querystring --external:node:stream --external:node:string_decoder --external:node:timers --external:node:tls --external:node:tty --external:node:url --external:node:util --external:node:zlib --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --minify --outfile=dist-worker/worker.js",
+    "build:all": "npm run build && npm run build:worker",
     "start": "NODE_ENV=production node --no-warnings server/index.js",
     "backup": "node --no-warnings -e \"const fs=require('fs'),path=require('path');const dir=process.env.DATA_DIR||'data';const out=path.join(dir,'backups');fs.mkdirSync(out,{recursive:true});const f=path.join(out,'compost_log-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.sqlite');fs.copyFileSync(path.join(dir,'compost_log.sqlite'),f);console.log('Backup saved:',f);\""
   },
