@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+.git
+.env
+.env.local
+.DS_Store
+*.log
+G-LJ-TC-08-F1_ບັນທຶກການໝັກຝຸ່ນ-NHAT KY U PHAN.xlsx

@@ -1,0 +1,27 @@
+{
+  "name": "laojagro-compost-log",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hệ thống ghi nhận Nhật ký ủ phân & Xuất biểu mẫu G-LJ-TC-08-F1 (Web + Mobile PWA Song ngữ Việt - Lào)",
+  "scripts": {
+    "dev": "NODE_ENV=development node --no-warnings server/index.js",
+    "build": "vite build",
+    "start": "NODE_ENV=production node --no-warnings server/index.js",
+    "backup": "node --no-warnings -e \"const fs=require('fs'),path=require('path');const dir=process.env.DATA_DIR||'data';const out=path.join(dir,'backups');fs.mkdirSync(out,{recursive:true});const f=path.join(out,'compost_log-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.sqlite');fs.copyFileSync(path.join(dir,'compost_log.sqlite'),f);console.log('Backup saved:',f);\""
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "express": "^4.21.2",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.6",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.6",
+    "vite": "^6.1.0"
+  }
+}

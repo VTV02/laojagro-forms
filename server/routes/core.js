@@ -1,0 +1,315 @@
+import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import {
+  dbAll,
+  dbGet,
+  dbRun,
+  DB_PATH,
+  isTurso,
+  exportJsonBackup,
+  hashPassword,
+  verifyPassword,
+  signToken,
+} from '../db.js';
+import { enrichUser, canAccessDept, requireAuth, requireAdmin } from '../middleware/auth.js';
+import { getModuleRecordCount } from '../modules/registry.js';
+
+const router = express.Router();
+
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// --- HEALTH & AUTH ---
+router.get(
+  '/health',
+  asyncHandler(async (_req, res) => {
+    await dbGet('SELECT 1 AS ok');
+    res.json({
+      ok: true,
+      storage: isTurso ? 'turso' : 'local_sqlite',
+      time: new Date().toISOString(),
+    });
+  })
+);
+
+router.post(
+  '/auth/login',
+  asyncHandler(async (req, res) => {
+    const { username, password } = req.body || {};
+    if (!username || !password) {
+      return res
+        .status(400)
+        .json({ error: 'Vui lòng nhập tài khoản và mật khẩu / ກະລຸນາປ້ອນຊື່ຜູ້ໃຊ້ ແລະ ລະຫັດຜ່ານ' });
+    }
+    const user = await dbGet('SELECT * FROM users WHERE username = ?', [String(username).trim()]);
+    if (!user || !user.active || !verifyPassword(String(password), user.password_hash)) {
+      return res
+        .status(401)
+        .json({ error: 'Sai tài khoản hoặc mật khẩu / ຊື່ຜູ້ໃຊ້ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ' });
+    }
+    const enriched = await enrichUser(user);
+    const token = signToken({ id: user.id, username: user.username, role: user.role });
+    res.json({ token, user: enriched });
+  })
+);
+
+router.get('/auth/me', requireAuth, (req, res) => {
+  res.json({ user: req.user });
+});
+
+// --- WORKSPACE: DEPARTMENTS & FORM REGISTRY ---
+router.get(
+  '/workspace',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const isGlobal = req.user.role === 'admin' || !req.user.department_id;
+    const departments = isGlobal
+      ? await dbAll('SELECT * FROM departments WHERE active = 1 ORDER BY sort_order ASC, created_at ASC')
+      : await dbAll('SELECT * FROM departments WHERE id = ? AND active = 1', [req.user.department_id]);
+
+    const forms = isGlobal
+      ? await dbAll('SELECT * FROM form_definitions ORDER BY is_pinned DESC, created_at ASC')
+      : await dbAll(
+          'SELECT * FROM form_definitions WHERE department_id = ? ORDER BY is_pinned DESC, created_at ASC',
+          [req.user.department_id]
+        );
+
+    const enrichedForms = await Promise.all(
+      forms.map(async (f) => ({
+        ...f,
+        record_count: await getModuleRecordCount(f.module_key),
+      }))
+    );
+
+    res.json({ departments, forms: enrichedForms });
+  })
+);
+
+router.post(
+  '/departments',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { code, name_vi, name_lo, description_vi = '', description_lo = '', accent = 'zinc' } = req.body || {};
+    if (!code || !name_vi) {
+      return res.status(400).json({ error: 'Vui lòng nhập Mã phòng ban và Tên phòng ban' });
+    }
+    const cleanCode = String(code).trim().toUpperCase();
+    const exists = await dbGet('SELECT id FROM departments WHERE code = ?', [cleanCode]);
+    if (exists) {
+      return res.status(409).json({ error: `Mã phòng ban ${cleanCode} đã tồn tại` });
+    }
+    const id = `dept-${cleanCode.toLowerCase()}-${Date.now().toString(36).slice(-4)}`;
+    const maxSort = (await dbGet('SELECT COALESCE(MAX(sort_order), 0) AS m FROM departments'))?.m || 0;
+    await dbRun(
+      `INSERT INTO departments (id, code, name_vi, name_lo, description_vi, description_lo, accent, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        cleanCode,
+        String(name_vi).trim(),
+        String(name_lo || name_vi).trim(),
+        String(description_vi).trim(),
+        String(description_lo).trim(),
+        accent,
+        maxSort + 1,
+      ]
+    );
+    res.status(201).json({ department: await dbGet('SELECT * FROM departments WHERE id = ?', [id]) });
+  })
+);
+
+router.post(
+  '/forms',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const {
+      department_id,
+      form_code,
+      title_vi,
+      title_lo,
+      description_vi = '',
+      description_lo = '',
+      effective_date = '',
+    } = req.body || {};
+    if (!department_id || !form_code || !title_vi) {
+      return res.status(400).json({ error: 'Vui lòng điền Phòng ban, Mã biểu mẫu và Tên biểu mẫu' });
+    }
+    const cleanCode = String(form_code).trim().toUpperCase();
+    if (await dbGet('SELECT id FROM form_definitions WHERE form_code = ?', [cleanCode])) {
+      return res.status(409).json({ error: `Mã biểu mẫu ${cleanCode} đã tồn tại` });
+    }
+    const id = `form-${crypto.randomUUID().slice(0, 8)}`;
+    await dbRun(
+      `INSERT INTO form_definitions (
+        id, department_id, form_code, title_vi, title_lo,
+        description_vi, description_lo, effective_date, module_key, status, is_pinned
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'template_ready', 'coming_soon', 0)`,
+      [
+        id,
+        department_id,
+        cleanCode,
+        String(title_vi).trim(),
+        String(title_lo || title_vi).trim(),
+        String(description_vi).trim(),
+        String(description_lo).trim(),
+        effective_date || new Date().toLocaleDateString('en-GB'),
+      ]
+    );
+    res.status(201).json({ form: await dbGet('SELECT * FROM form_definitions WHERE id = ?', [id]) });
+  })
+);
+
+router.put(
+  '/forms/:id/pin',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
+    if (!form) return res.status(404).json({ error: 'Form not found' });
+    if (!canAccessDept(req.user, form.department_id)) return res.status(403).json({ error: 'Forbidden' });
+    const nextPin = form.is_pinned ? 0 : 1;
+    await dbRun('UPDATE form_definitions SET is_pinned = ? WHERE id = ?', [nextPin, form.id]);
+    res.json({ ok: true, is_pinned: nextPin });
+  })
+);
+
+// --- ADMIN USER MANAGEMENT ---
+router.get(
+  '/users',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const rows = await dbAll('SELECT * FROM users ORDER BY created_at ASC');
+    const users = await Promise.all(rows.map(enrichUser));
+    res.json({ users });
+  })
+);
+
+router.post(
+  '/users',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const {
+      username,
+      password,
+      full_name,
+      role = 'worker',
+      department_id = 'dept-tc',
+      preferred_lang = 'both',
+    } = req.body || {};
+    if (!username || !password || !full_name) {
+      return res.status(400).json({ error: 'Thiếu thông tin bắt buộc / ຂໍ້ມູນບໍ່ຄົບຖ້ວນ' });
+    }
+    const cleanUser = String(username).trim().toLowerCase();
+    if (await dbGet('SELECT id FROM users WHERE username = ?', [cleanUser])) {
+      return res.status(409).json({ error: 'Tên đăng nhập đã tồn tại / ຊື່ຜູ້ໃຊ້ນີ້ມີແລ້ວ' });
+    }
+    const id = crypto.randomUUID();
+    const finalDept = role === 'admin' && !department_id ? null : department_id || null;
+    await dbRun(
+      'INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, cleanUser, hashPassword(String(password)), String(full_name).trim(), role, finalDept, preferred_lang]
+    );
+    const created = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
+    res.status(201).json({ user: await enrichUser(created) });
+  })
+);
+
+router.put(
+  '/users/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const target = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+
+    const VALID_ROLES = ['admin', 'manager', 'worker'];
+    const requestedRole = req.body.role !== undefined ? req.body.role : target.role;
+    if (!VALID_ROLES.includes(requestedRole)) {
+      return res.status(400).json({ error: 'Vai trò không hợp lệ' });
+    }
+    const fullName = req.body.full_name !== undefined ? String(req.body.full_name).trim() : target.full_name;
+    const role = target.username === 'admin' ? 'admin' : requestedRole;
+    const deptId =
+      target.username === 'admin' || role === 'admin'
+        ? null
+        : req.body.department_id !== undefined
+        ? req.body.department_id || null
+        : target.department_id;
+    const lang = req.body.preferred_lang !== undefined ? req.body.preferred_lang : target.preferred_lang;
+    const active =
+      target.username === 'admin'
+        ? 1
+        : req.body.active !== undefined
+        ? req.body.active
+          ? 1
+          : 0
+        : target.active;
+
+    await dbRun(
+      'UPDATE users SET full_name = ?, role = ?, department_id = ?, preferred_lang = ?, active = ? WHERE id = ?',
+      [fullName, role, deptId, lang, active, id]
+    );
+    if (req.body.password && String(req.body.password).trim() !== '') {
+      await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [
+        hashPassword(String(req.body.password).trim()),
+        id,
+      ]);
+    }
+    const updated = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
+    res.json({ user: await enrichUser(updated) });
+  })
+);
+
+// --- AUDIT LOGS (Admin: all | Manager: department-scoped) ---
+router.get(
+  '/audit-logs',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (req.user.role === 'worker') {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const limit = Math.min(200, Math.max(10, Number(req.query.limit || 50)));
+    const logs =
+      req.user.role === 'admin'
+        ? await dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit])
+        : await dbAll(
+            `SELECT a.*
+             FROM audit_logs a
+             JOIN users u ON u.username = a.username
+             WHERE u.department_id = ?
+             ORDER BY a.id DESC
+             LIMIT ?`,
+            [req.user.department_id, limit]
+          );
+    res.json({ logs });
+  })
+);
+
+// --- ADMIN BACKUP DOWNLOAD (SQLite file locally, JSON snapshot on Turso Cloud) ---
+router.get(
+  '/admin/backup',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    if (isTurso || req.query.format === 'json') {
+      const snapshot = await exportJsonBackup();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="laojagro-backup-${stamp}.json"`);
+      return res.send(JSON.stringify(snapshot, null, 2));
+    }
+    await dbRun('PRAGMA wal_checkpoint(TRUNCATE);');
+    if (!fs.existsSync(DB_PATH)) {
+      return res.status(404).json({ error: 'Database file not found' });
+    }
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="laojagro-backup-${stamp}.sqlite"`);
+    res.sendFile(DB_PATH);
+  })
+);
+
+export default router;
