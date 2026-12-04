@@ -70,18 +70,10 @@ Render Free tự ngủ sau 15 phút không có người vào (khiến lần mở
 
 ---
 
-## Bước 6: Đưa qua Cloudflare Pages (Khắc phục 100% lỗi mạng 4G không tìm thấy `.onrender.com`)
+## Bước 6: Chạy toàn bộ hệ thống trên Cloudflare Workers + Static Assets (Khuyên dùng — 0ms khởi động, 100% ổn định trên 4G)
 
-Dự án đã tích hợp sẵn **Cloudflare Pages Functions** tại `functions/api/[[path]].js` và `public/_headers`:
-- Toàn bộ giao diện PWA được phục vụ trực tiếp từ mạng CDN Cloudflare (có cả IPv4 + IPv6, mở tức thì).
-- Mọi yêu cầu `/api/*` được Cloudflare proxy ngầm về backend Render (`https://laojagro-forms.onrender.com`), nên điện thoại dùng 4G **không bao giờ phải phân giải tên miền `.onrender.com`**.
-
-**Cách triển khai miễn phí trên Cloudflare Pages (2 phút):**
-1. Vào **https://dash.cloudflare.com** → đăng nhập (miễn phí, không cần thẻ).
-2. Menu trái chọn **Workers & Pages** → bấm **Create** → chọn tab **Pages** → **Connect to Git**.
-3. Chọn repo **`VTV02/laojagro-forms`**, cấu hình build:
-   - **Project name:** `laojagro-forms`
-   - **Production branch:** `main`
-   - **Build command:** `npm run build`
-   - **Build output directory:** `dist`
-4. Bấm **Save and Deploy** → chờ ~1 phút là có ngay link **`https://laojagro-forms.pages.dev`** (hỗ trợ gắn thêm Custom Domain miễn phí trong mục **Custom domains** nếu công ty có tên miền riêng).
+Hệ thống đã hỗ trợ chạy **100% trực tiếp trên Cloudflare Workers** (`server/worker.js` + `wrangler.jsonc`) kết nối thẳng tới database **Turso Cloud** (không qua Render, không ngủ đông 30s, có đủ IPv4 + IPv6 cho mạng 4G):
+- **Địa chỉ chính thức:** `https://laojagro-checklists.vovantrungphone2002.workers.dev`
+- **Tự động deploy:** Đã liên kết Cloudflare Workers Builds với repo `VTV02/laojagro-forms` nhánh `main` (`build: npm run build:all`, `deploy: npx wrangler deploy`).
+- **Tài sản tĩnh PWA (`dist/`):** Phục vụ trực tiếp từ mạng biên Cloudflare CDN (nút Vientiane `VTE`).
+- **API + Xuất Excel `.xlsx` (`/api/*`):** Chạy trên Cloudflare Workers (`nodejs_compat`, bật Logs + Traces), đọc trực tiếp các biến bí mật (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SEED_SAMPLE_DATA`) và kết nối thẳng Turso Cloud qua HTTPS.

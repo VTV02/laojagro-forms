@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
   "workers_dev": true,
+  "preview_urls": false,
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
