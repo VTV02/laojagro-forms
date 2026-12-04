@@ -9,6 +9,7 @@ import {
   CornerDownLeft,
   ArrowUpRight,
   Layers,
+  Smartphone,
 } from 'lucide-react';
 import { trPair } from '../i18n';
 import { formatShortDate } from '../utils/compostWorkflow';
@@ -29,6 +30,7 @@ export default function CommandMenu({
   onExportActiveForm,
   onEditBatch,
   onSwitchLang,
+  onOpenPwa,
 }) {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -55,6 +57,21 @@ export default function CommandMenu({
           onClose();
         },
       },
+      ...(onOpenPwa
+        ? [
+            {
+              id: 'act-pwa',
+              group: trPair(lang, 'Điều hướng', 'ການນຳທາງ'),
+              icon: Smartphone,
+              title: trPair(lang, 'Cài ứng dụng lên điện thoại (Offline)', 'ຕິດຕັ້ງແອັບໃສ່ໂທລະສັບ'),
+              subtitle: 'iOS Safari · Android Chrome PWA',
+              onSelect: () => {
+                onClose();
+                onOpenPwa();
+              },
+            },
+          ]
+        : []),
       ...forms.filter((f) => hasFormModule(f.module_key)).map((f) => {
         const dept = departments.find((d) => d.id === f.department_id);
         return {

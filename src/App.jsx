@@ -255,40 +255,44 @@ export default function App() {
             </span>
           </div>
         </div>
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setActiveFormId(null)}
-              className="flex items-center gap-2 pr-1 rounded-xl hover:bg-zinc-100 transition cursor-pointer shrink-0"
+              className="flex items-center rounded-xl hover:bg-zinc-100 transition cursor-pointer shrink-0"
             >
               <img
                 src="/assets/laojagro-logo.jpg"
                 alt="Lao-Jagro"
-                className="h-7 w-auto rounded-md border border-zinc-200/70 p-0.5 bg-white object-contain"
+                className="h-6 sm:h-7 w-auto aspect-[231/81] shrink-0 rounded-md border border-zinc-200/70 p-0.5 bg-white object-contain"
               />
             </button>
 
-            <span className="text-zinc-300 select-none">/</span>
+            <span className="hidden sm:inline text-zinc-300 select-none shrink-0">/</span>
 
             <button
               type="button"
               onClick={() => setActiveFormId(null)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer truncate ${
+              title={userDeptLabel}
+              className={`shrink-0 sm:shrink sm:min-w-0 inline-flex items-center justify-center sm:justify-start gap-1.5 h-8 px-2 sm:px-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 !activeForm
                   ? 'bg-zinc-900 text-white'
                   : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100'
               }`}
             >
               <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{userDeptLabel}</span>
+              <span className="hidden min-[400px]:inline sm:hidden font-mono text-[11px] whitespace-nowrap">
+                {session.user.department?.code || 'Hub'}
+              </span>
+              <span className="hidden sm:inline truncate">{userDeptLabel}</span>
             </button>
 
             {activeForm && (
               <>
                 <ChevronRight className="w-3.5 h-3.5 text-zinc-300 shrink-0 hidden sm:block" />
-                <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100/90 text-xs font-medium text-zinc-900 truncate">
-                  <span className="font-mono text-[11px] text-zinc-500">{activeForm.form_code}</span>
+                <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100/90 text-xs font-medium text-zinc-900 min-w-0">
+                  <span className="font-mono text-[11px] text-zinc-500 shrink-0">{activeForm.form_code}</span>
                   <span className="truncate">{trPair(lang, activeForm.title_vi, activeForm.title_lo)}</span>
                 </div>
               </>
@@ -299,7 +303,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCmdOpen(true)}
-            className="hidden md:flex items-center justify-between gap-6 px-3.5 py-1.5 rounded-full bg-zinc-100/80 hover:bg-zinc-100 border border-zinc-200/80 text-xs text-zinc-400 hover:text-zinc-600 transition w-64 lg:w-72 cursor-pointer"
+            className="hidden md:flex items-center justify-between gap-6 px-3.5 py-1.5 rounded-full bg-zinc-100/80 hover:bg-zinc-100 border border-zinc-200/80 text-xs text-zinc-400 hover:text-zinc-600 transition w-64 lg:w-72 cursor-pointer shrink-0"
           >
             <span className="inline-flex items-center gap-2 truncate">
               <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -310,22 +314,22 @@ export default function App() {
             </kbd>
           </button>
 
-          {/* Right Controls */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Right Controls — fixed square tap targets on mobile so icons never collide or warp */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="md:hidden p-2 rounded-xl text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              className="md:hidden w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-100 cursor-pointer shrink-0"
               title="Search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4 shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={handleManualSync}
               title={tr(lang, 'syncNow')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+              className={`h-8 min-w-8 inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 rounded-full text-[11px] font-medium border transition cursor-pointer shrink-0 ${
                 isOnline
                   ? pendingCount > 0
                     ? 'bg-amber-50 text-amber-800 border-amber-200'
@@ -334,15 +338,15 @@ export default function App() {
               }`}
             >
               {syncing ? (
-                <RefreshCw className="w-3 h-3 animate-spin" />
+                <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
               ) : (
                 <span
-                  className={`w-2 h-2 rounded-full ${
+                  className={`w-2 h-2 rounded-full shrink-0 ${
                     isOnline ? (pendingCount > 0 ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-rose-500'
                   }`}
                 />
               )}
-              <span className="hidden xl:inline">
+              <span className="hidden xl:inline whitespace-nowrap">
                 {isOnline ? tr(lang, 'online') : tr(lang, 'offline')}
               </span>
               {pendingCount > 0 && (
@@ -358,12 +362,12 @@ export default function App() {
                 const order = ['vi', 'lo', 'both'];
                 handleChangeLang(order[(order.indexOf(lang) + 1) % order.length]);
               }}
-              className="sm:hidden h-8 px-2.5 rounded-full bg-zinc-100 border border-zinc-200/80 text-[11px] font-semibold text-zinc-800 cursor-pointer"
+              className="sm:hidden h-8 px-2 rounded-full bg-zinc-100 border border-zinc-200/80 text-[11px] font-semibold text-zinc-800 cursor-pointer shrink-0 whitespace-nowrap"
             >
               {lang === 'lo' ? 'ລາວ' : lang === 'vi' ? 'VI' : 'VI·LO'}
             </button>
 
-            <div className="hidden sm:inline-flex items-center bg-zinc-100 p-0.5 rounded-full border border-zinc-200/70 text-[11px]">
+            <div className="hidden sm:inline-flex items-center bg-zinc-100 p-0.5 rounded-full border border-zinc-200/70 text-[11px] shrink-0">
               {[
                 { id: 'both', label: 'VI·LO' },
                 { id: 'vi', label: 'VI' },
@@ -386,9 +390,9 @@ export default function App() {
               type="button"
               onClick={() => setPwaOpen(true)}
               title={tr(lang, 'installApp')}
-              className="p-2 rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer"
+              className={`${isAdmin ? 'hidden min-[420px]:inline-flex' : 'inline-flex'} w-8 h-8 items-center justify-center rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer shrink-0`}
             >
-              <Smartphone className="w-4 h-4" />
+              <Smartphone className="w-4 h-4 shrink-0" />
             </button>
 
             {isAdmin && (
@@ -396,9 +400,9 @@ export default function App() {
                 type="button"
                 onClick={() => setUsersOpen(true)}
                 title={tr(lang, 'manageUsers')}
-                className="p-2 rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer shrink-0"
               >
-                <Users className="w-4 h-4" />
+                <Users className="w-4 h-4 shrink-0" />
               </button>
             )}
 
@@ -406,9 +410,9 @@ export default function App() {
               type="button"
               onClick={handleLogout}
               title={`${session.user.full_name} — ${tr(lang, 'signOut')}`}
-              className="p-2 rounded-xl text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
@@ -465,6 +469,7 @@ export default function App() {
         onExportActiveForm={() => setModuleTrigger({ type: 'export', ts: Date.now() })}
         onEditBatch={(b) => setModuleTrigger({ type: 'edit', batch: b, ts: Date.now() })}
         onSwitchLang={handleChangeLang}
+        onOpenPwa={() => setPwaOpen(true)}
       />
 
       <UsersModal
