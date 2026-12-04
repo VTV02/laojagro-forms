@@ -38,9 +38,10 @@ export default function CompostF1Module({
   showToast,
   onAuthExpired,
 }) {
+  const currentYear = new Date().getFullYear();
   const [batches, setBatches] = useState([]);
-  const [years, setYears] = useState([2026]);
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [years, setYears] = useState([currentYear]);
+  const [selectedYear, setSelectedYear] = useState(currentYear);
   const [statusFilter, setStatusFilter] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'active' : 'all'
   );
@@ -205,7 +206,7 @@ export default function CompostF1Module({
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg font-medium transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
                     active ? 'bg-white text-zinc-950 shadow-2xs' : 'text-zinc-600 hover:text-zinc-900'
                   }`}
                 >
@@ -330,27 +331,27 @@ export default function CompostF1Module({
         <button
           type="button"
           onClick={onOpenHub}
-          className="flex flex-col items-center justify-center px-3 py-1 rounded-xl text-[10px] font-medium text-zinc-500 cursor-pointer"
+          className="flex flex-col items-center justify-center px-2.5 py-1 rounded-xl text-[10px] font-medium text-zinc-500 cursor-pointer shrink-0 whitespace-nowrap"
         >
-          <Building2 className="w-4 h-4" />
+          <Building2 className="w-4 h-4 shrink-0" />
           <span className="mt-0.5">{lang === 'lo' ? 'ພະແນກ' : 'Phòng ban'}</span>
         </button>
 
         <button
           type="button"
           onClick={openCreateModal}
-          className="pin-btn-primary flex-1 h-11 inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-sm font-medium cursor-pointer"
+          className="pin-btn-primary flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
-          <span>{lang === 'lo' ? 'ເພີ່ມກອງຝຸ່ນ' : 'Tạo mẻ ủ mới'}</span>
+          <Plus className="w-4 h-4 shrink-0" />
+          <span className="truncate">{lang === 'lo' ? 'ເພີ່ມກອງຝຸ່ນ' : 'Tạo mẻ ủ mới'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setExportOpen(true)}
-          className="flex flex-col items-center justify-center px-3 py-1 text-zinc-700 text-[10px] font-medium cursor-pointer"
+          className="flex flex-col items-center justify-center px-2.5 py-1 text-zinc-700 text-[10px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
         >
-          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+          <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
           <span className="mt-0.5">Excel</span>
         </button>
       </nav>

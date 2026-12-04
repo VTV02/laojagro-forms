@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, FileSpreadsheet, Printer, AlertCircle } from 'lucide-react';
 import { trPair } from '../i18n';
@@ -17,11 +17,19 @@ export default function ExportModal({
   onClose,
   onPrintPreview,
 }) {
-  const [exportYear, setExportYear] = useState(year === 'all' ? 2026 : year);
+  const fallbackYear = years[0] || new Date().getFullYear();
+  const [exportYear, setExportYear] = useState(year === 'all' ? fallbackYear : year);
   const [dateFormat, setDateFormat] = useState('dd/mm/yy');
   const [pageMode, setPageMode] = useState('expand');
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setError('');
+      setExportYear(year === 'all' ? (years[0] || new Date().getFullYear()) : year);
+    }
+  }, [open, year, years]);
 
   if (!open) return null;
 

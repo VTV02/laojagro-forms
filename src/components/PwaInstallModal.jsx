@@ -1,13 +1,20 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Smartphone, Share, PlusSquare, WifiOff } from 'lucide-react';
 import { trPair } from '../i18n';
 
 export default function PwaInstallModal({ open, lang, deferredPrompt, onInstallClick, onClose }) {
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-zinc-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-t-[24px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl overflow-hidden animate-pin-in">
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-zinc-950/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full sm:max-w-md rounded-t-[24px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl overflow-hidden animate-pin-in"
+      >
         <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-zinc-900" />
@@ -73,6 +80,7 @@ export default function PwaInstallModal({ open, lang, deferredPrompt, onInstallC
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

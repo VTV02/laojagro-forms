@@ -11,19 +11,46 @@ export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
   async function loginWith(u, p) {
     setError('');
     setLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: u, password: p }),
+        signal: controller.signal,
       });
-      const data = await res.json();
+      clearTimeout(timer);
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
+        if (res.status >= 500 || !data) {
+          throw new Error(
+            trPair(
+              lang,
+              'Máy chủ đang khởi động lại (15–30 giây). Vui lòng bấm Đăng nhập lại!',
+              'ເຊີບເວີກຳລັງເລີ່ມຕົ້ນໃໝ່. ກະລຸນາກົດເຂົ້າລະບົບອີກຄັ້ງ!'
+            )
+          );
+        }
         throw new Error(data.error || 'Đăng nhập thất bại');
+      }
+      if (!data?.token || !data?.user) {
+        throw new Error(trPair(lang, 'Phản hồi máy chủ không hợp lệ', 'ການຕອບສະໜອງບໍ່ຖືກຕ້ອງ'));
       }
       onLoginSuccess(data.token, data.user);
     } catch (err) {
-      setError(err.message);
+      clearTimeout(timer);
+      if (err?.name === 'AbortError') {
+        setError(
+          trPair(
+            lang,
+            'Hết thời gian kết nối — máy chủ đang khởi động hoặc mạng yếu, vui lòng thử lại!',
+            'ໝົດເວລາເຊື່ອມຕໍ່ — ກະລຸນາລອງໃໝ່ອີກຄັ້ງ!'
+          )
+        );
+      } else {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -69,7 +96,7 @@ export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
             <img
               src="/assets/laojagro-logo.jpg"
               alt="Lao-Jagro Logo"
-              className="h-10 w-auto object-contain"
+              className="h-10 w-auto aspect-[231/81] object-contain"
             />
           </div>
           <span className="text-[10px] font-semibold tracking-widest uppercase text-zinc-400">

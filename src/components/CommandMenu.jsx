@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   Plus,
@@ -186,10 +187,10 @@ export default function CommandMenu({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-zinc-950/35 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-[60] bg-zinc-950/40 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -282,6 +283,7 @@ export default function CommandMenu({
           <span className="font-mono">Lao-Jagro</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
