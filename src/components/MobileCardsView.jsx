@@ -310,7 +310,7 @@ export default function MobileCardsView({
         latestTemp={sheetState.latestTemp}
         lang={lang}
         user={user}
-        requirePhoto={user?.role === "worker"}
+        requirePhoto={true}
         onClose={() => setSheetState((s) => ({ ...s, open: false }))}
         onSaveBatch={onQuickSaveBatch}
       />

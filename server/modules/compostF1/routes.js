@@ -117,8 +117,7 @@ function getTempValueByKey(normalized, fieldKey) {
   return arr[Number(m[2]) - 1] ?? null;
 }
 
-function findMissingWorkerTempPhotos(existingHydrated, nextNormalized, photosMap, role) {
-  if (role !== 'worker') return [];
+function findMissingTempPhotos(existingHydrated, nextNormalized, photosMap) {
   const missing = [];
   for (const prefix of ['t0', 't1', 't2']) {
     const prevArr = existingHydrated?.[`${prefix}_temps`] || [];
@@ -547,7 +546,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const normalized = await normalizeBatchInput(req.body || {});
     const photosMap = sanitizeTempPhotos(req.body?.temp_photos);
-    const missingPhotos = findMissingWorkerTempPhotos(null, normalized, photosMap, req.user.role);
+    const missingPhotos = findMissingTempPhotos(null, normalized, photosMap);
     if (missingPhotos.length > 0) {
       return res.status(400).json({
         error:
@@ -585,7 +584,7 @@ router.put(
       });
     }
     const photosMap = sanitizeTempPhotos(req.body?.temp_photos);
-    const missingPhotos = findMissingWorkerTempPhotos(existing, lockCheck.data, photosMap, req.user.role);
+    const missingPhotos = findMissingTempPhotos(existing, lockCheck.data, photosMap);
     if (missingPhotos.length > 0) {
       return res.status(400).json({
         error:
@@ -705,7 +704,7 @@ router.post(
         const normalized = await normalizeBatchInput(mut.data, existing);
         const lockCheck = enforceWorkerLock(existing, normalized, req.user.role);
         const photosMap = sanitizeTempPhotos(mut.data.temp_photos);
-        const missingPhotos = findMissingWorkerTempPhotos(existing, lockCheck.data, photosMap, req.user.role);
+        const missingPhotos = findMissingTempPhotos(existing, lockCheck.data, photosMap);
         if (missingPhotos.length > 0) {
           continue;
         }

@@ -23,7 +23,7 @@ export default function QuickEntrySheet({
   latestTemp,
   lang,
   user = null,
-  requirePhoto = false,
+  requirePhoto = true,
   onClose,
   onSaveBatch,
 }) {

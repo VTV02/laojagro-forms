@@ -66,7 +66,7 @@ export default function BatchEditorModal({
   const captureTargetRef = useRef(null);
   const cameraInputRef = useRef(null);
 
-  const requirePhoto = user?.role === 'worker' || !canEditLocked;
+  const requirePhoto = true;
   const isLocked = (fieldKey) => isFieldLockedForUser(batch, fieldKey, canEditLocked);
 
   function firstUnlockedDay(phaseIdx, count, sourceBatch) {
