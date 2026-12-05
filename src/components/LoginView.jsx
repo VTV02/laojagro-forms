@@ -62,7 +62,10 @@ export default function LoginView({ lang, onChangeLang, onLoginSuccess }) {
   }
 
   return (
-    <div className="min-h-screen bg-pin-grid flex flex-col justify-center items-center p-4 relative overflow-hidden">
+    <div
+      style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+      className="min-h-dvh bg-pin-grid flex flex-col justify-center items-center px-4 pb-safe relative overflow-hidden"
+    >
       {/* Subtle Ambient Radial Glow */}
       <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[640px] h-[320px] rounded-full bg-gradient-to-b from-zinc-200/60 to-transparent blur-3xl" />
 

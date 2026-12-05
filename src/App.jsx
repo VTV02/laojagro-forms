@@ -240,14 +240,14 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAFAFA] pb-24 lg:pb-12">
       {toast && (
-        <div className="no-print fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-medium shadow-xl border border-white/10 flex items-center gap-2 animate-pin-in">
+        <div className="no-print fixed top-safe-toast left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-950 text-white text-xs font-medium shadow-xl border border-white/10 flex items-center gap-2 animate-pin-in">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
-      {/* Pin UI Translucent Glass Header */}
-      <header className="no-print sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-zinc-200/80">
+      {/* Pin UI Translucent Glass Header — clears iPhone Dynamic Island & Status Bar */}
+      <header className="no-print sticky top-0 z-30 bg-white/92 backdrop-blur-xl border-b border-zinc-200/80 pt-safe">
         <div className="bg-zinc-50/80 border-b border-zinc-200/60">
           <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-1 flex items-center justify-center sm:justify-between">
             <span className="text-[10.5px] sm:text-[11px] font-medium tracking-tight text-zinc-500">

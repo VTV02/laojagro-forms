@@ -3,6 +3,9 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -10,6 +13,8 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   button,
@@ -18,14 +23,14 @@
   input {
     touch-action: manipulation;
   }
+}
 
-  /* Prevent iOS Safari auto-zoom when focusing inputs on mobile */
-  @media (max-width: 639px) {
-    input:not(.text-2xl),
-    textarea,
-    select {
-      font-size: 16px;
-    }
+/* Unlayered so it overrides Tailwind v4 text-sm/text-xs utilities and prevents iOS Safari auto-zoom on focus */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.text-2xl),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }
 
@@ -41,8 +46,16 @@
   scrollbar-width: none;
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+}
+
+.top-safe-toast {
+  top: calc(env(safe-area-inset-top) + 0.75rem);
 }
 
 /* Pin UI (pinui.xyz / shadcn) Surface & Motion Utilities */

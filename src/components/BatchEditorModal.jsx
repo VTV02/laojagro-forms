@@ -520,7 +520,7 @@ export default function BatchEditorModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full sm:max-w-2xl max-h-[93vh] sm:rounded-[24px] rounded-t-[24px] border border-zinc-200/90 shadow-2xl flex flex-col overflow-hidden animate-pin-in"
+        className="bg-white w-full sm:max-w-2xl max-h-[88dvh] sm:max-h-[92vh] sm:rounded-[24px] rounded-t-[24px] border border-zinc-200/90 shadow-2xl flex flex-col overflow-hidden animate-pin-in"
       >
         {/* Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-zinc-100 flex items-center justify-between shrink-0">

@@ -190,7 +190,8 @@ export default function CommandMenu({
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-zinc-950/40 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
+      style={{ paddingTop: 'max(10vh, calc(env(safe-area-inset-top) + 1rem))' }}
+      className="fixed inset-0 z-[60] bg-zinc-950/40 backdrop-blur-xs flex items-start justify-center px-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
