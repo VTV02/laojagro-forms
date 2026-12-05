@@ -17,6 +17,10 @@ export function getEnv(key, fallback = '') {
   return String(val).trim();
 }
 
+export function getRuntimeBinding(name) {
+  return runtimeEnv && typeof runtimeEnv === 'object' ? runtimeEnv[name] || null : null;
+}
+
 export function isTursoMode() {
   return Boolean(getEnv('TURSO_DATABASE_URL'));
 }
@@ -200,12 +204,16 @@ export async function ensurePhotoTable() {
       batch_id TEXT NOT NULL,
       field_key TEXT NOT NULL,
       temp_value REAL,
-      image_data TEXT NOT NULL,
+      image_data TEXT NOT NULL DEFAULT '',
+      r2_key TEXT NOT NULL DEFAULT '',
       captured_at TEXT NOT NULL DEFAULT (datetime('now')),
       captured_by TEXT DEFAULT '',
       captured_username TEXT DEFAULT ''
     )
   `);
+  if (!(await hasColumn('compost_temp_photos', 'r2_key'))) {
+    await dbRun(`ALTER TABLE compost_temp_photos ADD COLUMN r2_key TEXT NOT NULL DEFAULT ''`);
+  }
   await dbRun(
     'CREATE INDEX IF NOT EXISTS idx_compost_photos_batch ON compost_temp_photos(batch_id, field_key)'
   );
@@ -337,7 +345,8 @@ export async function initDb() {
       batch_id TEXT NOT NULL,
       field_key TEXT NOT NULL,
       temp_value REAL,
-      image_data TEXT NOT NULL,
+      image_data TEXT NOT NULL DEFAULT '',
+      r2_key TEXT NOT NULL DEFAULT '',
       captured_at TEXT NOT NULL DEFAULT (datetime('now')),
       captured_by TEXT DEFAULT '',
       captured_username TEXT DEFAULT ''

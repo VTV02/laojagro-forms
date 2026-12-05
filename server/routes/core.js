@@ -7,6 +7,7 @@ import {
   dbRun,
   getDbPath,
   getEnv,
+  getRuntimeBinding,
   isTursoMode,
   exportJsonBackup,
   hashPassword,
@@ -28,6 +29,11 @@ router.get(
     res.json({
       ok: true,
       storage: isTursoMode() ? 'turso' : 'local_sqlite',
+      photoStorage: getRuntimeBinding('PHOTOS_BUCKET')
+        ? 'r2'
+        : isTursoMode()
+        ? 'turso'
+        : 'local_sqlite',
       time: new Date().toISOString(),
     });
   })

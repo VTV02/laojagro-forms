@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { dbAll, dbGet, dbRun, ensurePhotoTable } from '../../db.js';
+import { dbAll, dbGet, dbRun, ensurePhotoTable, getRuntimeBinding } from '../../db.js';
 import { canAccessDept, getFormDepartmentId, requireAuth } from '../../middleware/auth.js';
 import { generateCompostExcel } from '../../excelExporter.js';
 
@@ -408,11 +408,37 @@ const UPSERT_BATCH_SQL = `
     updated_at = datetime('now')
 `;
 
+function parsePhotoDataUrl(dataUrl) {
+  const match = String(dataUrl || '').match(/^data:(image\/(jpeg|jpg|png|webp));base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  const buffer = Buffer.from(match[3], 'base64');
+  return { mime, ext, buffer };
+}
+
+async function deleteBatchPhotos(batchId) {
+  await ensurePhotoTable();
+  const r2 = getRuntimeBinding('PHOTOS_BUCKET');
+  if (r2) {
+    const rows = await dbAll(
+      `SELECT r2_key FROM compost_temp_photos WHERE batch_id = ? AND r2_key IS NOT NULL AND r2_key != ''`,
+      [batchId]
+    );
+    const keys = rows.map((r) => r.r2_key).filter(Boolean);
+    if (keys.length > 0) {
+      await r2.delete(keys).catch((err) => console.error('R2 delete error:', err));
+    }
+  }
+  await dbRun('DELETE FROM compost_temp_photos WHERE batch_id = ?', [batchId]);
+}
+
 async function saveBatch(data, actorUser, existingHydrated = null, tempPhotosMap = {}) {
   const savedPhotoIds = {};
   const photoEntries = Object.entries(tempPhotosMap || {});
   const actorName = actorUser?.full_name || actorUser?.username || 'Unknown';
   const username = actorUser?.username || '';
+  const r2 = getRuntimeBinding('PHOTOS_BUCKET');
 
   if (photoEntries.length > 0) {
     await ensurePhotoTable();
@@ -420,10 +446,35 @@ async function saveBatch(data, actorUser, existingHydrated = null, tempPhotosMap
       const tempVal = getTempValueByKey(data, fieldKey);
       if (tempVal === null) continue;
       const photoId = crypto.randomUUID();
+      let r2Key = '';
+      let storedInline = imageData;
+
+      if (r2) {
+        const parsed = parsePhotoDataUrl(imageData);
+        if (parsed) {
+          r2Key = `compost-f1/${data.year || new Date().getFullYear()}/${data.id}/${fieldKey}-${photoId}.${parsed.ext}`;
+          await r2.put(r2Key, parsed.buffer, {
+            httpMetadata: {
+              contentType: parsed.mime,
+              cacheControl: 'private, max-age=31536000, immutable',
+            },
+            customMetadata: {
+              batchId: String(data.id),
+              batchCode: String(data.batch_code || ''),
+              fieldKey,
+              tempValue: String(tempVal),
+              capturedBy: actorName,
+              capturedUsername: username,
+            },
+          });
+          storedInline = '';
+        }
+      }
+
       await dbRun(
-        `INSERT INTO compost_temp_photos (id, batch_id, field_key, temp_value, image_data, captured_by, captured_username)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [photoId, data.id, fieldKey, tempVal, imageData, actorName, username]
+        `INSERT INTO compost_temp_photos (id, batch_id, field_key, temp_value, image_data, r2_key, captured_by, captured_username)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [photoId, data.id, fieldKey, tempVal, storedInline, r2Key, actorName, username]
       );
       savedPhotoIds[fieldKey] = photoId;
     }
@@ -561,8 +612,7 @@ router.delete(
     if (req.user.role === 'worker') {
       return res.status(403).json({ error: 'Chỉ quản lý Ban Kỹ Thuật / Admin mới được xóa mẻ ủ' });
     }
-    await ensurePhotoTable();
-    await dbRun('DELETE FROM compost_temp_photos WHERE batch_id = ?', [req.params.id]);
+    await deleteBatchPhotos(req.params.id);
     await dbRun('DELETE FROM compost_batches WHERE id = ?', [req.params.id]);
     await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
       req.params.id,
@@ -580,19 +630,37 @@ router.get(
   checkCompostAccess,
   asyncHandler(async (req, res) => {
     await ensurePhotoTable();
-    const row = await dbGet('SELECT * FROM compost_temp_photos WHERE id = ?', [req.params.id]);
-    if (!row || !row.image_data) {
+    const row = await dbGet(
+      'SELECT id, r2_key, image_data FROM compost_temp_photos WHERE id = ?',
+      [req.params.id]
+    );
+    if (!row) {
       return res.status(404).json({ error: 'Không tìm thấy ảnh / ບໍ່ພົບຮູບພາບ' });
     }
-    const match = String(row.image_data).match(/^data:(image\/[a-z+]+);base64,(.+)$/);
-    if (!match) {
+
+    const r2 = getRuntimeBinding('PHOTOS_BUCKET');
+    if (row.r2_key && r2) {
+      const obj = await r2.get(row.r2_key);
+      if (obj) {
+        const ab = await obj.arrayBuffer();
+        res.setHeader('Content-Type', obj.httpMetadata?.contentType || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        res.setHeader('X-Photo-Storage', 'r2');
+        return res.send(Buffer.from(ab));
+      }
+    }
+
+    if (!row.image_data) {
+      return res.status(404).json({ error: 'Không tìm thấy ảnh / ບໍ່ພົບຮູບພາບ' });
+    }
+    const parsed = parsePhotoDataUrl(row.image_data);
+    if (!parsed) {
       return res.status(500).json({ error: 'Invalid photo data' });
     }
-    const mime = match[1];
-    const buf = Buffer.from(match[2], 'base64');
-    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Type', parsed.mime);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-    res.send(buf);
+    res.setHeader('X-Photo-Storage', 'sqlite');
+    res.send(parsed.buffer);
   })
 );
 
@@ -625,8 +693,7 @@ router.post(
       if (!mut || !mut.type) continue;
       if (mut.type === 'delete') {
         if (req.user.role !== 'worker' && mut.id) {
-          await ensurePhotoTable();
-          await dbRun('DELETE FROM compost_temp_photos WHERE batch_id = ?', [mut.id]);
+          await deleteBatchPhotos(mut.id);
           await dbRun('DELETE FROM compost_batches WHERE id = ?', [mut.id]);
           applied++;
         }
