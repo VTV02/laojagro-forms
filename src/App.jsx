@@ -436,6 +436,7 @@ export default function App() {
         ) : (
           <ActiveModuleComponent
             form={activeForm}
+            departments={workspace.departments || []}
             user={session.user}
             lang={lang}
             isMobileViewport={isMobileViewport}
@@ -443,6 +444,7 @@ export default function App() {
             externalTrigger={moduleTrigger}
             onClearExternalTrigger={() => setModuleTrigger(null)}
             onOpenHub={() => setActiveFormId(null)}
+            onRefreshWorkspace={() => refreshWorkspace(false)}
             onPendingCountChange={setPendingCount}
             onBatchesLoaded={setCmdBatches}
             showToast={showToast}

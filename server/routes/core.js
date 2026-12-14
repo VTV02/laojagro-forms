@@ -16,6 +16,11 @@ import {
 } from '../db.js';
 import { enrichUser, canAccessDept, requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getModuleRecordCount } from '../modules/registry.js';
+import {
+  deleteDynamicFormAssets,
+  getTemplateSummaryMap,
+  saveFormTemplate,
+} from '../modules/dynamicExcel/routes.js';
 
 const router = express.Router();
 
@@ -81,10 +86,12 @@ router.get(
           [req.user.department_id]
         );
 
+    const templateMap = await getTemplateSummaryMap().catch(() => new Map());
     const enrichedForms = await Promise.all(
       forms.map(async (f) => ({
         ...f,
-        record_count: await getModuleRecordCount(f.module_key),
+        record_count: await getModuleRecordCount(f.module_key, f.id),
+        template_info: templateMap.get(f.id) || null,
       }))
     );
 
@@ -139,6 +146,7 @@ router.post(
       description_vi = '',
       description_lo = '',
       effective_date = '',
+      template = null,
     } = req.body || {};
     if (!department_id || !form_code || !title_vi) {
       return res.status(400).json({ error: 'Vui lòng điền Phòng ban, Mã biểu mẫu và Tên biểu mẫu' });
@@ -148,11 +156,12 @@ router.post(
       return res.status(409).json({ error: `Mã biểu mẫu ${cleanCode} đã tồn tại` });
     }
     const id = `form-${crypto.randomUUID().slice(0, 8)}`;
+    const hasTemplate = Boolean(template && template.fileBase64);
     await dbRun(
       `INSERT INTO form_definitions (
         id, department_id, form_code, title_vi, title_lo,
         description_vi, description_lo, effective_date, module_key, status, is_pinned
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'template_ready', 'coming_soon', 0)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       [
         id,
         department_id,
@@ -162,9 +171,88 @@ router.post(
         String(description_vi).trim(),
         String(description_lo).trim(),
         effective_date || new Date().toLocaleDateString('en-GB'),
+        hasTemplate ? 'dynamic_excel' : 'template_ready',
+        hasTemplate ? 'active' : 'coming_soon',
       ]
     );
+
+    if (hasTemplate) {
+      try {
+        await saveFormTemplate(id, template, req.user);
+      } catch (err) {
+        await dbRun('DELETE FROM form_definitions WHERE id = ?', [id]);
+        return res.status(400).json({ error: err.message || 'File Excel không hợp lệ' });
+      }
+    }
+
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      id,
+      'create_form',
+      req.user.username,
+      JSON.stringify({ form_code: cleanCode, has_template: hasTemplate }),
+    ]);
+
     res.status(201).json({ form: await dbGet('SELECT * FROM form_definitions WHERE id = ?', [id]) });
+  })
+);
+
+router.put(
+  '/forms/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const existing = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy biểu mẫu' });
+
+    const cleanCode = req.body.form_code !== undefined
+      ? String(req.body.form_code).trim().toUpperCase()
+      : existing.form_code;
+    if (!cleanCode) return res.status(400).json({ error: 'Mã biểu mẫu không được để trống' });
+
+    const dup = await dbGet('SELECT id FROM form_definitions WHERE form_code = ? AND id != ?', [cleanCode, existing.id]);
+    if (dup) return res.status(409).json({ error: `Mã biểu mẫu ${cleanCode} đã tồn tại` });
+
+    const deptId = req.body.department_id || existing.department_id;
+    const titleVi = req.body.title_vi !== undefined ? String(req.body.title_vi).trim() : existing.title_vi;
+    const titleLo = req.body.title_lo !== undefined ? String(req.body.title_lo).trim() || titleVi : existing.title_lo;
+    const descVi = req.body.description_vi !== undefined ? String(req.body.description_vi).trim() : existing.description_vi;
+    const descLo = req.body.description_lo !== undefined ? String(req.body.description_lo).trim() : existing.description_lo;
+    const effDate = req.body.effective_date !== undefined ? String(req.body.effective_date).trim() : existing.effective_date;
+
+    await dbRun(
+      `UPDATE form_definitions
+       SET department_id = ?, form_code = ?, title_vi = ?, title_lo = ?,
+           description_vi = ?, description_lo = ?, effective_date = ?
+       WHERE id = ?`,
+      [deptId, cleanCode, titleVi, titleLo, descVi, descLo, effDate, existing.id]
+    );
+    res.json({ form: await dbGet('SELECT * FROM form_definitions WHERE id = ?', [existing.id]) });
+  })
+);
+
+router.delete(
+  '/forms/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const existing = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Không tìm thấy biểu mẫu / ບໍ່ພົບແບບຟອມ' });
+    }
+    if (existing.module_key === 'compost_f1') {
+      return res.status(400).json({
+        error: 'Không thể xóa biểu mẫu hệ thống mặc định G-LJ-TC-08-F1',
+      });
+    }
+    await deleteDynamicFormAssets(existing.id);
+    await dbRun('DELETE FROM form_definitions WHERE id = ?', [existing.id]);
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      existing.id,
+      'delete_form',
+      req.user.username,
+      JSON.stringify({ form_code: existing.form_code, title_vi: existing.title_vi }),
+    ]);
+    res.json({ ok: true });
   })
 );
 

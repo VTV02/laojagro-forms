@@ -1,4 +1,5 @@
 import compostF1Router, { getCompostRecordCount } from './compostF1/routes.js';
+import dynamicExcelRouter, { getDynamicFormRecordCount } from './dynamicExcel/routes.js';
 
 /**
  * Central Backend Form Module Registry.
@@ -15,6 +16,13 @@ export const FORM_MODULES = [
     legacyMountRoot: true,
     countRecords: getCompostRecordCount,
   },
+  {
+    key: 'dynamic_excel',
+    slug: 'dynamic',
+    router: dynamicExcelRouter,
+    legacyMountRoot: false,
+    countRecords: getDynamicFormRecordCount,
+  },
 ];
 
 export function mountFormModules(app) {
@@ -26,11 +34,11 @@ export function mountFormModules(app) {
   }
 }
 
-export async function getModuleRecordCount(moduleKey) {
+export async function getModuleRecordCount(moduleKey, formId = null) {
   const mod = FORM_MODULES.find((m) => m.key === moduleKey);
   if (!mod || typeof mod.countRecords !== 'function') return 0;
   try {
-    return await mod.countRecords();
+    return await mod.countRecords(formId);
   } catch {
     return 0;
   }

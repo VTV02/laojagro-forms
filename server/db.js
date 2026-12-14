@@ -220,6 +220,47 @@ export async function ensurePhotoTable() {
   _photoTableReady = true;
 }
 
+let _dynamicTablesReady = false;
+
+export async function ensureDynamicFormTables() {
+  if (_dynamicTablesReady) return;
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS form_templates (
+      form_id TEXT PRIMARY KEY,
+      file_name TEXT NOT NULL DEFAULT '',
+      sheet_name TEXT NOT NULL DEFAULT 'Sheet1',
+      sheet_path TEXT NOT NULL DEFAULT 'xl/worksheets/sheet1.xml',
+      header_start_row INTEGER NOT NULL DEFAULT 1,
+      header_end_row INTEGER NOT NULL DEFAULT 1,
+      data_start_row INTEGER NOT NULL DEFAULT 2,
+      footer_start_row INTEGER,
+      schema_json TEXT NOT NULL DEFAULT '[]',
+      template_r2_key TEXT NOT NULL DEFAULT '',
+      template_data TEXT NOT NULL DEFAULT '',
+      updated_by TEXT DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS dynamic_form_records (
+      id TEXT PRIMARY KEY,
+      form_id TEXT NOT NULL,
+      record_date TEXT DEFAULT '',
+      data_json TEXT NOT NULL DEFAULT '{}',
+      field_meta TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'active',
+      created_by TEXT DEFAULT '',
+      updated_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await dbRun(
+    'CREATE INDEX IF NOT EXISTS idx_dynamic_records_form ON dynamic_form_records(form_id, created_at)'
+  );
+  _dynamicTablesReady = true;
+}
+
 export async function initDbOnce() {
   if (_initDone) return;
   // Fast path on already-initialized Turso DB: single roundtrip check
@@ -557,9 +598,12 @@ export async function initDb() {
 }
 
 export async function exportJsonBackup() {
-  const [departments, form_definitions, users, compost_batches, audit_logs] = await Promise.all([
+  await ensureDynamicFormTables();
+  const [departments, form_definitions, form_templates, dynamic_form_records, users, compost_batches, audit_logs] = await Promise.all([
     dbAll('SELECT * FROM departments ORDER BY sort_order ASC'),
     dbAll('SELECT * FROM form_definitions ORDER BY created_at ASC'),
+    dbAll('SELECT form_id, file_name, sheet_name, sheet_path, header_start_row, header_end_row, data_start_row, footer_start_row, schema_json, template_r2_key, updated_by, updated_at FROM form_templates'),
+    dbAll('SELECT * FROM dynamic_form_records ORDER BY created_at ASC'),
     dbAll('SELECT id, username, full_name, role, department_id, preferred_lang, active, created_at FROM users ORDER BY created_at ASC'),
     dbAll('SELECT * FROM compost_batches ORDER BY start_date ASC, created_at ASC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
@@ -569,6 +613,8 @@ export async function exportJsonBackup() {
     storage_mode: isTursoMode() ? 'turso' : 'local_sqlite',
     departments,
     form_definitions,
+    form_templates,
+    dynamic_form_records,
     users,
     compost_batches,
     audit_logs,

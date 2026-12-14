@@ -7,7 +7,7 @@ export function createApiApp({ lazyInit = false } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   if (lazyInit) {
     app.use('/api', async (_req, _res, next) => {

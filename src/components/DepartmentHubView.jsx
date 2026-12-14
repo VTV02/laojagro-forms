@@ -9,11 +9,14 @@ import {
   CheckCircle2,
   Clock,
   X,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { trPair } from '../i18n';
 import { apiFetch } from '../offlineStore';
 import { hasFormModule } from '../modules/registry';
 import PinSelect from './PinSelect';
+import ExcelTemplateModal from './ExcelTemplateModal';
 
 const ACCENT_STYLES = {
   emerald: {
@@ -52,7 +55,8 @@ export default function DepartmentHubView({
     user?.department_id ? user.department_id : 'all'
   );
   const [newDeptModal, setNewDeptModal] = useState(false);
-  const [newFormModal, setNewFormModal] = useState(false);
+  const [templateModal, setTemplateModal] = useState({ open: false, mode: 'create', form: null });
+  const [deletingId, setDeletingId] = useState('');
 
   const [deptForm, setDeptForm] = useState({
     code: '',
@@ -60,14 +64,6 @@ export default function DepartmentHubView({
     name_lo: '',
     description_vi: '',
     accent: 'sky',
-  });
-  const [regForm, setRegForm] = useState({
-    department_id: departments[0]?.id || 'dept-tc',
-    form_code: '',
-    title_vi: '',
-    title_lo: '',
-    description_vi: '',
-    effective_date: '24/11/2026',
   });
 
   const visibleForms = forms.filter(
@@ -100,26 +96,28 @@ export default function DepartmentHubView({
     }
   }
 
-  async function handleRegisterForm(e) {
-    e.preventDefault();
+  async function handleDeleteForm(e, form) {
+    e.stopPropagation();
+    const recNote = form.record_count > 0
+      ? `\nLưu ý: ${form.record_count} bản ghi dữ liệu của biểu mẫu này cũng sẽ bị xóa vĩnh viễn!`
+      : '';
+    const ok = window.confirm(
+      trPair(
+        lang,
+        `Bạn có chắc chắn muốn xóa biểu mẫu "${form.form_code} — ${form.title_vi}" không?${recNote}`,
+        `ທ່ານແນ່ໃຈບໍ່ວ່າຕ້ອງການລຶບແບບຟອມ "${form.form_code}"?`
+      )
+    );
+    if (!ok) return;
+    setDeletingId(form.id);
     try {
-      await apiFetch('/api/forms', {
-        method: 'POST',
-        body: JSON.stringify(regForm),
-      });
-      setNewFormModal(false);
-      setRegForm({
-        department_id: departments[0]?.id || 'dept-tc',
-        form_code: '',
-        title_vi: '',
-        title_lo: '',
-        description_vi: '',
-        effective_date: '24/11/2026',
-      });
+      await apiFetch(`/api/forms/${form.id}`, { method: 'DELETE' });
       onRefreshWorkspace();
-      showToast(trPair(lang, 'Đã đăng ký biểu mẫu mới vào danh mục!', 'ລົງທະບຽນແບບຟອມໃໝ່ແລ້ວ!'));
+      showToast(trPair(lang, `Đã xóa biểu mẫu ${form.form_code}`, `ລຶບແບບຟອມ ${form.form_code} ແລ້ວ`));
     } catch (err) {
       showToast(err.message);
+    } finally {
+      setDeletingId('');
     }
   }
 
@@ -143,7 +141,7 @@ export default function DepartmentHubView({
             </button>
             <button
               type="button"
-              onClick={() => setNewFormModal(true)}
+              onClick={() => setTemplateModal({ open: true, mode: 'create', form: null })}
               className="pin-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -201,6 +199,7 @@ export default function DepartmentHubView({
           const dept = departments.find((d) => d.id === form.department_id);
           const style = ACCENT_STYLES[dept?.accent] || ACCENT_STYLES.zinc;
           const isReady = hasFormModule(form.module_key);
+          const isSystemBuiltIn = form.module_key === 'compost_f1';
 
           return (
             <div
@@ -208,12 +207,14 @@ export default function DepartmentHubView({
               onClick={() => {
                 if (isReady) {
                   onSelectForm(form);
+                } else if (isAdmin) {
+                  setTemplateModal({ open: true, mode: 'attach', form });
                 } else {
                   showToast(
                     trPair(
                       lang,
-                      `Biểu mẫu ${form.form_code} đã được khởi tạo khung danh mục. Gửi file Excel mẫu để kích hoạt trường nhập liệu chi tiết!`,
-                      `ແບບຟອມ ${form.form_code} ຖືກສ້າງໄວ້ແລ້ວ. ອັບໂຫຼດຟາຍ Excel ຕົ້ນສະບັບເພື່ອເປີດໃຊ້ງານ!`
+                      `Biểu mẫu ${form.form_code} đang chờ Admin tải file Excel mẫu để kích hoạt!`,
+                      `ແບບຟອມ ${form.form_code} ກຳລັງລໍຖ້າແອັດມິນອັບໂຫຼດຟາຍ Excel!`
                     )
                   );
                 }
@@ -234,18 +235,48 @@ export default function DepartmentHubView({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => handleTogglePinForm(e, form)}
-                    title={trPair(lang, 'Ghim biểu mẫu lên đầu', 'ປັກໝຸດແບບຟອມ')}
-                    className={`p-1.5 rounded-lg border transition cursor-pointer ${
-                      form.is_pinned
-                        ? 'bg-zinc-900 text-white border-zinc-900'
-                        : 'bg-white text-zinc-400 border-zinc-200 opacity-70 hover:opacity-100 hover:text-zinc-700'
-                    }`}
-                  >
-                    <Pin className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isAdmin && !isSystemBuiltIn && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTemplateModal({ open: true, mode: 'attach', form });
+                          }}
+                          title={trPair(lang, 'Tải / Cập nhật mẫu Excel (.xlsx)', 'ອັບໂຫຼດຟາຍ Excel (.xlsx)')}
+                          className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                            !isReady
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                              : 'bg-white text-zinc-400 border-zinc-200 hover:text-emerald-700 hover:border-emerald-200 hover:bg-emerald-50/50'
+                          }`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === form.id}
+                          onClick={(e) => handleDeleteForm(e, form)}
+                          title={trPair(lang, 'Xóa biểu mẫu này', 'ລຶບແບບຟອມນີ້')}
+                          className="p-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition cursor-pointer disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => handleTogglePinForm(e, form)}
+                      title={trPair(lang, 'Ghim biểu mẫu lên đầu', 'ປັກໝຸດແບບຟອມ')}
+                      className={`p-1.5 rounded-lg border transition cursor-pointer ${
+                        form.is_pinned
+                          ? 'bg-zinc-900 text-white border-zinc-900'
+                          : 'bg-white text-zinc-400 border-zinc-200 opacity-70 hover:opacity-100 hover:text-zinc-700'
+                      }`}
+                    >
+                      <Pin className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -274,7 +305,11 @@ export default function DepartmentHubView({
                 )}
 
                 <span className="inline-flex items-center gap-1 font-semibold text-zinc-900 group-hover:translate-x-0.5 transition">
-                  {isReady ? trPair(lang, 'Mở', 'ເປີດ') : trPair(lang, 'Xem', 'ເບິ່ງ')}
+                  {isReady
+                    ? trPair(lang, 'Mở', 'ເປີດ')
+                    : isAdmin
+                    ? trPair(lang, 'Upload .xlsx', 'ອັບໂຫຼດ .xlsx')
+                    : trPair(lang, 'Xem', 'ເບິ່ງ')}
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </span>
               </div>
@@ -295,17 +330,11 @@ export default function DepartmentHubView({
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => {
-                  setRegForm((prev) => ({
-                    ...prev,
-                    department_id: selectedDeptId === 'all' ? 'dept-tc' : selectedDeptId,
-                  }));
-                  setNewFormModal(true);
-                }}
+                onClick={() => setTemplateModal({ open: true, mode: 'create', form: null })}
                 className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {trPair(lang, 'Đăng ký biểu mẫu đầu tiên', 'ເພີ່ມແບບຟອມທຳອິດ')}
+                {trPair(lang, 'Upload biểu mẫu Excel đầu tiên', 'ອັບໂຫຼດແບບຟອມ Excel ທຳອິດ')}
               </button>
             )}
           </div>
@@ -400,100 +429,20 @@ export default function DepartmentHubView({
           document.body
         )}
 
-      {/* Admin Modal: Register Form (Portal to body) */}
-      {newFormModal &&
-        createPortal(
-          <div
-            onClick={() => setNewFormModal(false)}
-            className="fixed inset-0 z-[60] bg-zinc-950/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl overflow-hidden animate-pin-in"
-            >
-              <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between">
-                <h3 className="font-semibold text-base text-zinc-950">
-                  {trPair(lang, 'Đăng ký Biểu mẫu mới vào Phòng ban', 'ລົງທະບຽນແບບຟອມໃໝ່')}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setNewFormModal(false)}
-                  className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <form onSubmit={handleRegisterForm} className="p-6 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">Thuộc Phòng ban *</label>
-                  <PinSelect
-                    value={regForm.department_id}
-                    onChange={(val) => setRegForm({ ...regForm, department_id: val })}
-                    buttonClassName="text-sm font-medium"
-                    options={departments.map((d) => ({
-                      value: d.id,
-                      label: `${d.code} · ${d.name_vi}`,
-                      dotClass: (ACCENT_STYLES[d.accent] || ACCENT_STYLES.zinc).dot,
-                    }))}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-600 mb-1.5">Mã biểu mẫu *</label>
-                    <input
-                      required
-                      value={regForm.form_code}
-                      onChange={(e) => setRegForm({ ...regForm, form_code: e.target.value })}
-                      placeholder="G-LJ-TC-08-F2"
-                      className="w-full px-3 py-2 rounded-xl pin-input text-sm font-mono uppercase"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-600 mb-1.5">Effective date</label>
-                    <input
-                      value={regForm.effective_date}
-                      onChange={(e) => setRegForm({ ...regForm, effective_date: e.target.value })}
-                      placeholder="24/11/2026"
-                      className="w-full px-3 py-2 rounded-xl pin-input text-sm"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">Tên biểu mẫu (Tiếng Việt) *</label>
-                  <input
-                    required
-                    value={regForm.title_vi}
-                    onChange={(e) => setRegForm({ ...regForm, title_vi: e.target.value })}
-                    placeholder="VD: Phiếu kiểm tra độ ẩm phân hữu cơ"
-                    className="w-full px-3 py-2 rounded-xl pin-input text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">Tên biểu mẫu (Tiếng Lào)</label>
-                  <input
-                    value={regForm.title_lo}
-                    onChange={(e) => setRegForm({ ...regForm, title_lo: e.target.value })}
-                    placeholder="ໃບກວດກາຄວາມຊຸ່ມຝຸ່ນຊີວະພາບ"
-                    className="w-full px-3 py-2 rounded-xl pin-input text-sm"
-                  />
-                </div>
-                <div className="pt-2 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setNewFormModal(false)}
-                    className="px-4 py-2.5 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-xs font-medium text-zinc-700 cursor-pointer"
-                  >
-                    Hủy
-                  </button>
-                  <button type="submit" className="pin-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
-                    Lưu danh mục
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      {/* Admin Modal: Create / Upload Excel Template Form */}
+      {isAdmin && (
+        <ExcelTemplateModal
+          open={templateModal.open}
+          mode={templateModal.mode}
+          initialForm={templateModal.form}
+          defaultDepartmentId={selectedDeptId === 'all' ? departments[0]?.id || 'dept-tc' : selectedDeptId}
+          departments={departments}
+          lang={lang}
+          onClose={() => setTemplateModal({ open: false, mode: 'create', form: null })}
+          onSuccess={() => onRefreshWorkspace()}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }

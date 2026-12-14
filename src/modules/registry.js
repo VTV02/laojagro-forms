@@ -1,4 +1,5 @@
 import CompostF1Module from './compostF1/CompostF1Module';
+import DynamicExcelModule from './dynamicExcel/DynamicExcelModule';
 
 /**
  * Central Frontend Form Module Registry.
@@ -10,6 +11,10 @@ export const FORM_MODULE_REGISTRY = {
   compost_f1: {
     key: 'compost_f1',
     component: CompostF1Module,
+  },
+  dynamic_excel: {
+    key: 'dynamic_excel',
+    component: DynamicExcelModule,
   },
 };
 
