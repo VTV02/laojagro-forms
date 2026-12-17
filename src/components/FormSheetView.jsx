@@ -158,11 +158,12 @@ export default function FormSheetView({
                 <div>Nhiệt độ đống ủ sau khi đảo lần 2 (oC)</div>
               </th>
               <th rowSpan={2} className="border border-black px-1.5 py-2 w-24">
-                ມື້ຄົນເທື່ອທີ່ 3/Ngày đảo phân lần 3 (dd/mm/yy)
+                <div>ວັນທີສຳເລັດ/</div>
+                <div>Ngày hoàn thành (dd/mm/yy)</div>
               </th>
               <th rowSpan={2} className="border border-black px-2 py-2 w-36">
-                <div>ຄາດຄະເນປະລິມານຝຸ່ນບົ່ມພາຍຫຼັງການໝັກ</div>
-                <div>Lượng phân sau ủ nhập kho ước tính</div>
+                <div>ປະລິມານຝຸ່ນສົດ</div>
+                <div>Khối lượng phân tươi (tấn)</div>
               </th>
               <th rowSpan={2} className="border border-black px-2 py-2 w-40">
                 <div>ຫມາຍເຫດ</div>
@@ -275,27 +276,39 @@ export default function FormSheetView({
                       </td>
                     );
                   })}
-                  <td
-                    onMouseEnter={(e) =>
-                      handleCellEnter(
-                        e,
-                        b,
-                        'white_mold',
-                        'Kiểm tra mốc trắng',
-                        b?.white_mold === 'yes' ? 'Có mốc trắng' : b?.white_mold === 'no' ? 'Không có' : ''
-                      )
-                    }
-                    onMouseLeave={handleCellLeave}
-                    onClick={(e) => {
-                      if (b) {
-                        e.stopPropagation();
-                        onEditBatch(b, 2);
-                      }
-                    }}
-                    className="border border-black px-1 font-semibold text-emerald-900"
-                  >
-                    {b ? renderMoldCell(b.white_mold) : ''}
-                  </td>
+                  {(() => {
+                    const hasMoldPhoto =
+                      b &&
+                      Boolean(
+                        getFieldAuthor(b, 'white_mold')?.photoId ||
+                          getFieldAuthor(b, 'white_mold')?.localPhoto
+                      );
+                    return (
+                      <td
+                        onMouseEnter={(e) =>
+                          handleCellEnter(
+                            e,
+                            b,
+                            'white_mold',
+                            'Kiểm tra mốc trắng',
+                            b?.white_mold === 'yes'
+                              ? 'Có mốc trắng'
+                              : b?.white_mold === 'no'
+                              ? 'Không có'
+                              : ''
+                          )
+                        }
+                        onMouseLeave={handleCellLeave}
+                        onClick={(e) => handleTempCellClick(e, b, 'white_mold', 2)}
+                        className="relative border border-black px-1 font-semibold text-emerald-900"
+                      >
+                        {b ? renderMoldCell(b.white_mold) : ''}
+                        {hasMoldPhoto && (
+                          <span className="no-print absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        )}
+                      </td>
+                    );
+                  })()}
                   <td
                     onMouseEnter={(e) => handleCellEnter(e, b, 'turn2_date', 'Ngày đảo lần 2', formatShortDate(b?.turn2_date))}
                     onMouseLeave={handleCellLeave}
@@ -336,7 +349,7 @@ export default function FormSheetView({
                     );
                   })}
                   <td
-                    onMouseEnter={(e) => handleCellEnter(e, b, 'turn3_date', 'Ngày đảo lần 3', formatShortDate(b?.turn3_date))}
+                    onMouseEnter={(e) => handleCellEnter(e, b, 'turn3_date', 'Ngày hoàn thành', formatShortDate(b?.turn3_date))}
                     onMouseLeave={handleCellLeave}
                     onClick={(e) => {
                       if (b) {
@@ -349,12 +362,12 @@ export default function FormSheetView({
                     {b ? formatShortDate(b.turn3_date) : ''}
                   </td>
                   <td
-                    onMouseEnter={(e) => handleCellEnter(e, b, 'estimated_output', 'Sản lượng dự kiến', b?.estimated_output)}
+                    onMouseEnter={(e) => handleCellEnter(e, b, 'estimated_output', 'Khối lượng phân tươi', b?.estimated_output)}
                     onMouseLeave={handleCellLeave}
                     onClick={(e) => {
                       if (b) {
                         e.stopPropagation();
-                        onEditBatch(b, 3);
+                        onEditBatch(b, 0);
                       }
                     }}
                     className="border border-black px-1.5 font-medium"
@@ -415,7 +428,7 @@ Nếu không có mốc trắng thì ghi: Để trống`}
             {hoverInfo.hasPhoto && (
               <div className="mt-1 pt-1 border-t border-white/10 flex items-center gap-1 text-[10px] text-emerald-300 font-medium">
                 <Camera className="w-3 h-3 shrink-0" />
-                <span>Có ảnh bảng nhiệt độ — bấm ô để xem</span>
+                <span>Có ảnh minh chứng — bấm ô để xem</span>
               </div>
             )}
             {hoverInfo.origBy && (

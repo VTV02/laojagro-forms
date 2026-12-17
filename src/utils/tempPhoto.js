@@ -28,7 +28,7 @@ function loadFileToImage(file) {
  */
 export async function compressAndWatermarkTempPhoto(
   file,
-  { batchCode = '', location = '', dayLabel = '', tempVal = '', authorName = '' } = {}
+  { batchCode = '', location = '', dayLabel = '', tempVal = '', valueLabel = '', authorName = '' } = {}
 ) {
   if (!file) throw new Error('No image selected');
 
@@ -87,7 +87,11 @@ export async function compressAndWatermarkTempPhoto(
     batchCode || '',
     location ? location.split('/')[0].trim() : '',
     dayLabel || '',
-    tempVal !== '' && tempVal !== null && tempVal !== undefined ? `${tempVal}°C` : '',
+    valueLabel
+      ? valueLabel
+      : tempVal !== '' && tempVal !== null && tempVal !== undefined
+      ? `${tempVal}°C`
+      : '',
   ].filter(Boolean);
 
   const rightParts = [formatStampNow(), authorName || ''].filter(Boolean);
@@ -122,12 +126,53 @@ export function phaseShortLabel(phaseIdx, dayNum, lang = 'both') {
   return lang === 'lo' ? `ຫຼັງຄົນ 2 · ມື້ ${dayNum}` : `Sau đảo 2 · N${dayNum}`;
 }
 
+export function proofPhotoShortLabel(photo, lang = 'both') {
+  if (!photo) return '';
+  if (photo.kind === 'white_mold' || photo.key === 'white_mold') {
+    const valStr =
+      photo.moldVal === 'yes'
+        ? lang === 'lo'
+          ? 'ມີ'
+          : 'Có'
+        : photo.moldVal === 'no'
+        ? lang === 'lo'
+          ? 'ບໍ່ມີ'
+          : 'Không'
+        : '';
+    const base = lang === 'lo' ? 'ເຫັດຂາວ' : 'Mốc trắng';
+    return valStr ? `${base} · ${valStr}` : base;
+  }
+  return phaseShortLabel(photo.phaseIdx, photo.dayNum, lang);
+}
+
 export function collectBatchTempPhotos(batch, pendingPhotos = {}) {
   if (!batch) return [];
   const meta = batch.field_meta && typeof batch.field_meta === 'object' ? batch.field_meta : {};
   const list = [];
 
   for (let phaseIdx = 0; phaseIdx < 3; phaseIdx++) {
+    // Place white mold inspection proof right before phase 2 (Turn 2) in SOP order
+    if (phaseIdx === 2) {
+      const m = meta.white_mold || {};
+      const localDataUrl = pendingPhotos.white_mold || m.localPhoto || null;
+      const photoId = m.photoId || null;
+      if (photoId || localDataUrl) {
+        list.push({
+          key: 'white_mold',
+          kind: 'white_mold',
+          phaseIdx: 2,
+          dayNum: null,
+          tempVal: null,
+          moldVal: batch.white_mold || null,
+          photoId,
+          localDataUrl,
+          by: m.by || m.username || '',
+          username: m.username || '',
+          at: m.at || '',
+        });
+      }
+    }
+
     const temps = getPhaseTemps(batch, phaseIdx);
     const maxDays = Math.max(temps.length, phaseIdx === 2 ? 5 : 6);
     for (let dayNum = 1; dayNum <= maxDays; dayNum++) {
@@ -138,9 +183,11 @@ export function collectBatchTempPhotos(batch, pendingPhotos = {}) {
       if (!photoId && !localDataUrl) continue;
       list.push({
         key,
+        kind: 'temp',
         phaseIdx,
         dayNum,
         tempVal: temps[dayNum - 1] ?? null,
+        moldVal: null,
         photoId,
         localDataUrl,
         by: m.by || m.username || '',

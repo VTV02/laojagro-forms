@@ -156,12 +156,12 @@ export const DICT = {
     lo: 'ອຸນຫະພູມຫຼັງຈາກຄົນເທື່ອທີ່ 2 (°C)',
   },
   turn3Date: {
-    vi: 'Ngày đảo phân lần 3',
-    lo: 'ມື້ຄົນເທື່ອທີ່ 3',
+    vi: 'Ngày hoàn thành',
+    lo: 'ວັນທີສຳເລັດ',
   },
   estimatedOutput: {
-    vi: 'Lượng phân sau ủ nhập kho ước tính',
-    lo: 'ຄາດຄະເນປະລິມານຝຸ່ນບົ່ມພາຍຫຼັງການໝັກ',
+    vi: 'Khối lượng phân tươi (tấn)',
+    lo: 'ປະລິມານຝຸ່ນສົດ (ໂຕນ)',
   },
   notes: {
     vi: 'Ghi chú',

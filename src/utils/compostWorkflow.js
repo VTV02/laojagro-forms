@@ -12,6 +12,14 @@ export const QUICK_NOTE_PRESETS = [
   { vi: 'Ủ thêm ngày', lo: 'ໝັກເພີ່ມມື້' },
 ];
 
+export function formatTonsInput(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const m = trimmed.match(/^(\d+(?:[.,]\d+)?)$/);
+  if (m) return `${m[1].replace(',', '.')} tấn`;
+  return trimmed;
+}
+
 export function isFilled(val) {
   return val !== null && val !== undefined && String(val).trim() !== '';
 }
@@ -195,7 +203,7 @@ export function analyzeBatch(batch) {
     };
   }
 
-  // Stage 2: After Turn 2 (before Turn 3)
+  // Stage 2: After Turn 2 (measure post-turn-2 temps, then Complete batch directly — no Turn 3)
   if (!isFilled(batch.turn3_date)) {
     const nextDay = findNextDayNum(t2);
     return {
@@ -215,31 +223,12 @@ export function analyzeBatch(batch) {
       },
       altTurnAction: {
         key: 'turn3_date',
-        type: 'date',
-        labelVi: 'Ghi nhận Ngày đảo phân lần 3',
-        labelLo: 'ບັນທຶກມື້ຄົນຝຸ່ນເທື່ອທີ 3',
-        shortVi: 'Đảo lần 3',
-        shortLo: 'ຄົນເທື່ອ 3',
+        type: 'complete_batch',
+        labelVi: 'Hoàn thành mẻ ủ',
+        labelLo: 'ສຳເລັດກອງຝຸ່ນ',
+        shortVi: 'Hoàn thành',
+        shortLo: 'ສຳເລັດ',
       },
-    };
-  }
-
-  // Stage 3: After Turn 3 -> Warehouse Output
-  if (!isFilled(batch.estimated_output)) {
-    return {
-      latestTemp,
-      stageIndex: 3,
-      phaseVi: 'Đã đảo lần 3 · Chờ nhập kho',
-      phaseLo: 'ຄົນເທື່ອ 3 ແລ້ວ · ລໍຖ້າເຂົ້າສາງ',
-      nextField: {
-        key: 'estimated_output',
-        type: 'output',
-        labelVi: 'Lượng phân sau ủ nhập kho ước tính',
-        labelLo: 'ຄາດຄະເນປະລິມານຝຸ່ນບົ່ມພາຍຫຼັງການໝັກ',
-        shortVi: 'Nhập sản lượng',
-        shortLo: 'ປ້ອນປະລິມານ',
-      },
-      altTurnAction: null,
     };
   }
 

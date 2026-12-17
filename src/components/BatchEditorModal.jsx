@@ -8,6 +8,7 @@ import {
   analyzeBatch,
   getPhaseTemps,
   isFilled,
+  formatTonsInput,
   todayIso,
   offsetIsoDate,
   suggestNextBatchCode,
@@ -64,6 +65,7 @@ export default function BatchEditorModal({
   const [photoError, setPhotoError] = useState('');
   const [photoViewer, setPhotoViewer] = useState({ open: false, initialKey: null });
   const captureTargetRef = useRef(null);
+  const moldPhotoFileRef = useRef({ file: null, stampedVal: null });
   const cameraInputRef = useRef(null);
 
   const requirePhoto = true;
@@ -87,6 +89,7 @@ export default function BatchEditorModal({
   useEffect(() => {
     if (!open) return;
     setPendingPhotos({});
+    moldPhotoFileRef.current = { file: null, stampedVal: null };
     setPhotoBusyKey('');
     setPhotoError('');
     setPhotoViewer({ open: false, initialKey: null });
@@ -187,7 +190,13 @@ export default function BatchEditorModal({
   }
 
   function triggerCameraForDay(phaseIdx, dayNum) {
-    captureTargetRef.current = { phaseIdx, dayNum };
+    captureTargetRef.current = { kind: 'temp', phaseIdx, dayNum };
+    setPhotoError('');
+    cameraInputRef.current?.click();
+  }
+
+  function triggerCameraForMold() {
+    captureTargetRef.current = { kind: 'white_mold' };
     setPhotoError('');
     cameraInputRef.current?.click();
   }
@@ -197,6 +206,41 @@ export default function BatchEditorModal({
     e.target.value = '';
     const target = captureTargetRef.current;
     if (!file || !target) return;
+
+    if (target.kind === 'white_mold') {
+      const key = 'white_mold';
+      const stampLabel =
+        form.white_mold === 'yes'
+          ? 'Có mốc trắng'
+          : form.white_mold === 'no'
+          ? 'Không có mốc'
+          : 'Kiểm tra mốc trắng';
+      setPhotoBusyKey(key);
+      setPhotoError('');
+      try {
+        const dataUrl = await compressAndWatermarkTempPhoto(file, {
+          batchCode: form.batch_code,
+          location: form.location,
+          dayLabel: 'Mốc trắng',
+          valueLabel: stampLabel,
+          authorName: user?.full_name || user?.username || '',
+        });
+        moldPhotoFileRef.current = { file, stampedVal: form.white_mold };
+        setPendingPhotos((prev) => ({ ...prev, white_mold: dataUrl }));
+      } catch {
+        setPhotoError(
+          trPair(
+            lang,
+            'Không thể đọc ảnh vừa chụp, vui lòng thử lại!',
+            'ບໍ່ສາມາດອ່ານຮູບທີ່ຖ່າຍໄດ້, ກະລຸນາລອງໃໝ່!'
+          )
+        );
+      } finally {
+        setPhotoBusyKey('');
+      }
+      return;
+    }
+
     const key = `t${target.phaseIdx}_d${target.dayNum}`;
     const currentTemp = (form[`t${target.phaseIdx}_temps`] || [])[target.dayNum - 1] ?? '';
     setPhotoBusyKey(key);
@@ -235,6 +279,19 @@ export default function BatchEditorModal({
   async function handleSubmit(e) {
     e.preventDefault();
     setPhotoError('');
+
+    const formattedWeight = formatTonsInput(form.estimated_output);
+    if (!isEditing && !formattedWeight) {
+      setActiveTab(0);
+      setPhotoError(
+        trPair(
+          lang,
+          'Bắt buộc nhập khối lượng phân tươi (tấn) khi tạo mẻ ủ mới!',
+          'ຕ້ອງປ້ອນປະລິມານຝຸ່ນສົດ (ໂຕນ) ເມື່ອສ້າງກອງຝຸ່ນໃໝ່!'
+        )
+      );
+      return;
+    }
 
     const cleanArr = (arr) => {
       const mapped = (arr || []).map((v) =>
@@ -276,12 +333,31 @@ export default function BatchEditorModal({
         );
         return;
       }
+
+      // Mandatory proof photo for white mold (yes / no) when newly set or changed
+      const prevMold = batch?.white_mold ?? null;
+      const nextMold = form.white_mold ?? null;
+      if ((nextMold === 'yes' || nextMold === 'no') && String(prevMold ?? '') !== String(nextMold)) {
+        const existingMoldMeta = getFieldAuthor(batch, 'white_mold');
+        if (!pendingPhotos.white_mold && !existingMoldMeta?.photoId && !existingMoldMeta?.localPhoto) {
+          setActiveTab(2);
+          setPhotoError(
+            trPair(
+              lang,
+              'Bắt buộc chụp ảnh minh chứng mốc trắng trước khi lưu!',
+              'ຕ້ອງຖ່າຍຮູບຢືນຢັນເຫັດຂາວກ່ອນບັນທຶກ!'
+            )
+          );
+          return;
+        }
+      }
     }
 
     setSaving(true);
     try {
       const payload = {
         ...form,
+        estimated_output: formattedWeight,
         t0_temps: nextArrays[0],
         t1_temps: nextArrays[1],
         t2_temps: nextArrays[2],
@@ -292,6 +368,27 @@ export default function BatchEditorModal({
       }
       const validPhotos = {};
       for (const [k, dataUrl] of Object.entries(pendingPhotos)) {
+        if (k === 'white_mold') {
+          if (form.white_mold === 'yes' || form.white_mold === 'no') {
+            let finalMoldUrl = dataUrl;
+            const refInfo = moldPhotoFileRef.current;
+            if (refInfo?.file && refInfo.stampedVal !== form.white_mold) {
+              try {
+                finalMoldUrl = await compressAndWatermarkTempPhoto(refInfo.file, {
+                  batchCode: form.batch_code,
+                  location: form.location,
+                  dayLabel: 'Mốc trắng',
+                  valueLabel: form.white_mold === 'yes' ? 'Có mốc trắng' : 'Không có mốc',
+                  authorName: user?.full_name || user?.username || '',
+                });
+              } catch {
+                // fallback to existing preview
+              }
+            }
+            validPhotos.white_mold = finalMoldUrl;
+          }
+          continue;
+        }
         const m = k.match(/^t([012])_d(\d+)$/);
         if (m && nextArrays[Number(m[1])]?.[Number(m[2]) - 1] !== null && nextArrays[Number(m[1])]?.[Number(m[2]) - 1] !== undefined) {
           validPhotos[k] = dataUrl;
@@ -319,7 +416,7 @@ export default function BatchEditorModal({
     { idx: 0, vi: '1. Ủ đầu', lo: '1. ໝັກທຳອິດ' },
     { idx: 1, vi: '2. Đảo lần 1', lo: '2. ຄົນເທື່ອ 1' },
     { idx: 2, vi: '3. Mốc & Đảo 2', lo: '3. ເຫັດຂາວ & ຄົນ 2' },
-    { idx: 3, vi: '4. Đảo 3 & Kho', lo: '4. ຄົນ 3 & ສາງ' },
+    { idx: 3, vi: '4. Hoàn thành', lo: '4. ສຳເລັດ' },
   ];
 
   const quickTemps = buildTempPresets(analysis.latestTemp);
@@ -771,6 +868,70 @@ export default function BatchEditorModal({
                 </div>
               )}
 
+              {/* Mandatory Fresh Manure Weight (tấn) right at batch start */}
+              <div
+                className={`p-4 rounded-2xl border space-y-2.5 ${
+                  !isEditing && !isFilled(form.estimated_output)
+                    ? 'bg-amber-50/45 border-amber-300/90'
+                    : 'bg-zinc-50/80 border-zinc-200/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-zinc-800">
+                    {tr(lang, 'estimatedOutput')}{' '}
+                    {!isEditing && <span className="text-rose-500">*</span>}
+                  </label>
+                  {isLocked('estimated_output') ? (
+                    <Lock className="w-3.5 h-3.5 text-zinc-400" />
+                  ) : !isEditing && !isFilled(form.estimated_output) ? (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold">
+                      {trPair(lang, 'Bắt buộc', 'ບັງຄັບ')}
+                    </span>
+                  ) : null}
+                </div>
+
+                {!isLocked('estimated_output') && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {['10 tấn', '12 tấn', '15 tấn', '18 tấn', '20 tấn', '25 tấn'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => {
+                          updateField('estimated_output', p);
+                          setPhotoError('');
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                          form.estimated_output === p
+                            ? 'bg-zinc-900 text-white border-zinc-900'
+                            : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required={!isEditing}
+                  disabled={isLocked('estimated_output')}
+                  placeholder={trPair(lang, 'VD: 18.5 tấn (nhập số tự thêm tấn)', 'ຕົວຢ່າງ: 18.5 ໂຕນ')}
+                  value={form.estimated_output}
+                  onChange={(e) => {
+                    updateField('estimated_output', e.target.value);
+                    setPhotoError('');
+                  }}
+                  className={`w-full px-3.5 py-2 rounded-xl text-[16px] sm:text-sm font-medium ${
+                    isLocked('estimated_output')
+                      ? 'bg-zinc-100/80 border border-zinc-200 text-zinc-500 cursor-not-allowed'
+                      : 'pin-input bg-white'
+                  }`}
+                />
+                {form.estimated_output && renderAuthorTag('estimated_output')}
+              </div>
+
               {renderPhaseGrid(0, [45, 50, 55, 60, 62, 65], 'ມື້ / Ngày')}
             </div>
           )}
@@ -819,8 +980,8 @@ export default function BatchEditorModal({
 
           {activeTab === 2 && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-zinc-50/80 border border-zinc-200/70">
-                <div className="flex items-center justify-between mb-2.5">
+              <div className="p-4 rounded-2xl bg-zinc-50/80 border border-zinc-200/70 space-y-3">
+                <div className="flex items-center justify-between">
                   <label className="block text-xs font-semibold text-zinc-800">
                     {tr(lang, 'whiteMoldCheck')}
                   </label>
@@ -836,7 +997,10 @@ export default function BatchEditorModal({
                       key={String(opt.id)}
                       type="button"
                       disabled={isLocked('white_mold')}
-                      onClick={() => updateField('white_mold', opt.id)}
+                      onClick={() => {
+                        updateField('white_mold', opt.id);
+                        setPhotoError('');
+                      }}
                       className={`p-2.5 rounded-xl border text-xs font-medium text-left transition ${
                         isLocked('white_mold') ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
                       } ${
@@ -849,6 +1013,99 @@ export default function BatchEditorModal({
                     </button>
                   ))}
                 </div>
+
+                {/* Mandatory Proof Photo for White Mold */}
+                {(() => {
+                  const moldLocked = isLocked('white_mold');
+                  const moldMeta = getFieldAuthor(batch, 'white_mold');
+                  const hasSavedMoldPhoto = Boolean(moldMeta?.photoId || moldMeta?.localPhoto);
+                  const pendingMoldImg = pendingPhotos.white_mold || null;
+                  const hasAnyMoldPhoto = hasSavedMoldPhoto || Boolean(pendingMoldImg);
+                  const moldChosen = form.white_mold === 'yes' || form.white_mold === 'no';
+                  const moldChanged = String(batch?.white_mold ?? '') !== String(form.white_mold ?? '');
+                  const missingMoldPhoto = !moldLocked && requirePhoto && moldChosen && moldChanged && !hasAnyMoldPhoto;
+
+                  if (!moldChosen && !hasAnyMoldPhoto) return null;
+
+                  return (
+                    <div
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 flex-wrap ${
+                        missingMoldPhoto
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : hasAnyMoldPhoto
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : 'bg-white border-zinc-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {pendingMoldImg ? (
+                          <img
+                            src={pendingMoldImg}
+                            alt="White mold proof"
+                            onClick={() => setPhotoViewer({ open: true, initialKey: 'white_mold' })}
+                            className="w-12 h-9 rounded-lg object-cover border border-emerald-200 shrink-0 cursor-pointer bg-zinc-900"
+                          />
+                        ) : (
+                          <div
+                            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                              hasAnyMoldPhoto
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-amber-500 text-white'
+                            }`}
+                          >
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-900 truncate">
+                            {photoBusyKey === 'white_mold'
+                              ? trPair(lang, 'Đang xử lý ảnh...', 'ກຳລັງປະມວນຜົນຮູບ...')
+                              : hasAnyMoldPhoto
+                              ? trPair(lang, 'Đã có ảnh minh chứng mốc trắng', 'ມີຮູບຢືນຢັນເຫັດຂາວແລ້ວ')
+                              : trPair(lang, 'Ảnh minh chứng mốc trắng (Bắt buộc)', 'ຮູບຢືນຢັນເຫັດຂາວ (ບັງຄັບ)')}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate">
+                            {hasAnyMoldPhoto
+                              ? trPair(lang, 'Bấm Xem ảnh để đối chiếu', 'ກົດເບິ່ງຮູບເພື່ອກວດສອບ')
+                              : trPair(lang, 'Chụp trực tiếp bề mặt đống ủ bằng camera sau', 'ຖ່າຍໂດຍກົງຢູ່ໜ້າກອງຝຸ່ນ')}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {hasAnyMoldPhoto && (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoViewer({ open: true, initialKey: 'white_mold' })}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 text-[11px] font-semibold cursor-pointer"
+                          >
+                            {trPair(lang, 'Xem ảnh', 'ເບິ່ງຮູບ')}
+                          </button>
+                        )}
+                        {!moldLocked && (
+                          <button
+                            type="button"
+                            disabled={photoBusyKey === 'white_mold'}
+                            onClick={triggerCameraForMold}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                              missingMoldPhoto
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                : 'bg-white border border-zinc-200 hover:border-zinc-400 text-zinc-700'
+                            }`}
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>
+                              {hasAnyMoldPhoto
+                                ? trPair(lang, 'Chụp lại', 'ຖ່າຍໃໝ່')
+                                : trPair(lang, 'Chụp ảnh *', 'ຖ່າຍຮູບ *')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {form.white_mold && renderAuthorTag('white_mold')}
               </div>
 
@@ -894,11 +1151,18 @@ export default function BatchEditorModal({
 
           {activeTab === 3 && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-zinc-50/80 border border-zinc-200/70">
-                <label className="block text-xs font-semibold text-zinc-800 mb-2 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-zinc-500" />
+              <div className="p-4 rounded-2xl bg-emerald-50/45 border border-emerald-200/80 space-y-2.5">
+                <label className="block text-xs font-semibold text-emerald-950 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                   {tr(lang, 'turn3Date')} (dd/mm/yy)
                 </label>
+                <p className="text-[11px] text-emerald-800/80">
+                  {trPair(
+                    lang,
+                    'Quy trình mới: sau Đảo lần 2 và theo dõi nhiệt độ đạt yêu cầu, chọn Ngày hoàn thành để chốt mẻ (bỏ đảo lần 3).',
+                    'ຂັ້ນຕອນໃໝ່: ຫຼັງຄົນເທື່ອ 2 ແລະ ຕິດຕາມອຸນຫະພູມແລ້ວ, ເລືອກວັນທີສຳເລັດເພື່ອປິດກອງຝຸ່ນ.'
+                  )}
+                </p>
                 <div className="flex gap-2 flex-wrap">
                   <div className="flex-1 min-w-[150px]">
                     <PinDatePicker
@@ -913,9 +1177,9 @@ export default function BatchEditorModal({
                       <button
                         type="button"
                         onClick={() => updateField('turn3_date', todayIso())}
-                        className="pin-btn-primary px-4 py-2 rounded-xl text-xs font-medium cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition"
                       >
-                        {tr(lang, 'todayBtn')}
+                        {trPair(lang, 'Hoàn thành hôm nay', 'ສຳເລັດມື້ນີ້')}
                       </button>
                       <button
                         type="button"
@@ -930,45 +1194,22 @@ export default function BatchEditorModal({
                 {form.turn3_date && renderAuthorTag('turn3_date')}
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-medium text-zinc-700 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    {tr(lang, 'estimatedOutput')}
-                  </label>
-                  {isLocked('estimated_output') && <Lock className="w-3.5 h-3.5 text-zinc-400" />}
+              <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200/70 flex items-center justify-between gap-2 text-xs">
+                <span className="text-zinc-600 font-medium">{tr(lang, 'estimatedOutput')}</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-semibold text-zinc-900">
+                    {form.estimated_output || '—'}
+                  </span>
+                  {!isLocked('estimated_output') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab(0)}
+                      className="text-[11px] text-emerald-700 hover:underline font-medium cursor-pointer"
+                    >
+                      {trPair(lang, 'Sửa ở tab Ủ đầu', 'ແກ້ໄຂ')}
+                    </button>
+                  )}
                 </div>
-                {!isLocked('estimated_output') && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {['12 tấn', '15 tấn', '16 tấn', '18 tấn', '20 tấn'].map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => updateField('estimated_output', p)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
-                          form.estimated_output === p
-                            ? 'bg-zinc-900 text-white border-zinc-900'
-                            : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <input
-                  type="text"
-                  disabled={isLocked('estimated_output')}
-                  placeholder="VD: 18.5 tấn / 18,500 kg"
-                  value={form.estimated_output}
-                  onChange={(e) => updateField('estimated_output', e.target.value)}
-                  className={`w-full px-3.5 py-2.5 rounded-xl text-sm font-medium ${
-                    isLocked('estimated_output')
-                      ? 'bg-zinc-100/80 border border-zinc-200 text-zinc-500 cursor-not-allowed'
-                      : 'pin-input'
-                  }`}
-                />
-                {form.estimated_output && renderAuthorTag('estimated_output')}
               </div>
 
               <div className="space-y-2">

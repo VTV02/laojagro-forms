@@ -98,16 +98,30 @@ function isValidPhotoDataUrl(val) {
   );
 }
 
+function isValidPhotoFieldKey(key) {
+  return key === 'white_mold' || /^t[012]_d\d+$/.test(key);
+}
+
 function sanitizeTempPhotos(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
   for (const [key, val] of Object.entries(raw)) {
-    if (!/^t[012]_d\d+$/.test(key)) continue;
+    if (!isValidPhotoFieldKey(key)) continue;
     if (isValidPhotoDataUrl(val)) {
       out[key] = val;
     }
   }
   return out;
+}
+
+function formatFreshWeightInput(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const numOnly = trimmed.match(/^(\d+(?:[.,]\d+)?)$/);
+  if (numOnly) {
+    return `${numOnly[1].replace(',', '.')} tấn`;
+  }
+  return trimmed;
 }
 
 function getTempValueByKey(normalized, fieldKey) {
@@ -134,7 +148,33 @@ function findMissingTempPhotos(existingHydrated, nextNormalized, photosMap) {
       }
     }
   }
+
+  // Mandatory proof photo for white mold inspection (yes / no)
+  const prevMold = existingHydrated?.white_mold ?? null;
+  const nextMold = nextNormalized?.white_mold ?? null;
+  if (
+    (nextMold === 'yes' || nextMold === 'no') &&
+    String(prevMold ?? '') !== String(nextMold)
+  ) {
+    const existingMoldPhotoId = existingHydrated?.field_meta?.white_mold?.photoId;
+    if (!photosMap.white_mold && !existingMoldPhotoId) {
+      missing.push('white_mold');
+    }
+  }
+
   return missing;
+}
+
+function buildMissingPhotoError(missingPhotos) {
+  const hasMold = missingPhotos.includes('white_mold');
+  const hasTemp = missingPhotos.some((k) => k !== 'white_mold');
+  if (hasMold && !hasTemp) {
+    return 'Bắt buộc chụp ảnh minh chứng mốc trắng trước khi lưu! / ຕ້ອງຖ່າຍຮູບຢືນຢັນເຫັດຂາວກ່ອນບັນທຶກ!';
+  }
+  if (hasMold && hasTemp) {
+    return 'Bắt buộc chụp ảnh bảng nhiệt độ và ảnh minh chứng mốc trắng trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍອຸນຫະພູມ ແລະ ຮູບເຫັດຂາວກ່ອນບັນທຶກ!';
+  }
+  return 'Bắt buộc chụp ảnh bảng hiển thị nhiệt độ trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍສະແດງອຸນຫະພູມກ່ອນບັນທຶກ!';
 }
 
 function computeFieldMeta(existingHydrated, nextNormalized, actorUser, savedPhotoIds = {}) {
@@ -216,10 +256,10 @@ function extractPhaseArray(body, existingArr, prefix) {
 
 function inferStatus(b) {
   if (b.status === 'archived') return 'archived';
-  if (b.turn3_date && String(b.estimated_output || '').trim() !== '') {
+  if (b.turn3_date && String(b.turn3_date).trim() !== '') {
     return 'completed';
   }
-  return b.status === 'completed' && b.turn3_date ? 'completed' : 'active';
+  return 'active';
 }
 
 const LOCKABLE_SCALAR_FIELDS = [
@@ -347,7 +387,7 @@ async function normalizeBatchInput(body, existingHydrated = null) {
     t2_d4: t2_temps[3] ?? null,
     t2_d5: t2_temps[4] ?? null,
     turn3_date: body.turn3_date !== undefined ? toNullableDate(body.turn3_date) : (existing.turn3_date ?? null),
-    estimated_output: String(body.estimated_output ?? existing.estimated_output ?? '').trim(),
+    estimated_output: formatFreshWeightInput(body.estimated_output ?? existing.estimated_output ?? ''),
     notes: String(body.notes ?? existing.notes ?? '').trim(),
     status: body.status ?? existing.status ?? 'active',
   };
@@ -442,8 +482,10 @@ async function saveBatch(data, actorUser, existingHydrated = null, tempPhotosMap
   if (photoEntries.length > 0) {
     await ensurePhotoTable();
     for (const [fieldKey, imageData] of photoEntries) {
-      const tempVal = getTempValueByKey(data, fieldKey);
-      if (tempVal === null) continue;
+      const isMoldPhoto = fieldKey === 'white_mold';
+      const tempVal = isMoldPhoto ? null : getTempValueByKey(data, fieldKey);
+      if (!isMoldPhoto && tempVal === null) continue;
+      if (isMoldPhoto && data.white_mold !== 'yes' && data.white_mold !== 'no') continue;
       const photoId = crypto.randomUUID();
       let r2Key = '';
       let storedInline = imageData;
@@ -461,7 +503,7 @@ async function saveBatch(data, actorUser, existingHydrated = null, tempPhotosMap
               batchId: String(data.id),
               batchCode: String(data.batch_code || ''),
               fieldKey,
-              tempValue: String(tempVal),
+              tempValue: isMoldPhoto ? String(data.white_mold || '') : String(tempVal),
               capturedBy: actorName,
               capturedUsername: username,
             },
@@ -545,12 +587,17 @@ router.post(
   checkCompostAccess,
   asyncHandler(async (req, res) => {
     const normalized = await normalizeBatchInput(req.body || {});
+    if (!String(normalized.estimated_output || '').trim()) {
+      return res.status(400).json({
+        error:
+          'Bắt buộc nhập khối lượng phân tươi (tấn) khi tạo mẻ ủ mới! / ຕ້ອງປ້ອນປະລິມານຝຸ່ນສົດ (ໂຕນ) ເມື່ອສ້າງກອງຝຸ່ນໃໝ່!',
+      });
+    }
     const photosMap = sanitizeTempPhotos(req.body?.temp_photos);
     const missingPhotos = findMissingTempPhotos(null, normalized, photosMap);
     if (missingPhotos.length > 0) {
       return res.status(400).json({
-        error:
-          'Bắt buộc chụp ảnh bảng hiển thị nhiệt độ trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍສະແດງອຸນຫະພູມກ່ອນບັນທຶກ!',
+        error: buildMissingPhotoError(missingPhotos),
         missing_photos: missingPhotos,
       });
     }
@@ -587,8 +634,7 @@ router.put(
     const missingPhotos = findMissingTempPhotos(existing, lockCheck.data, photosMap);
     if (missingPhotos.length > 0) {
       return res.status(400).json({
-        error:
-          'Bắt buộc chụp ảnh bảng hiển thị nhiệt độ trước khi lưu! / ຕ້ອງຖ່າຍຮູບໜ້າຈໍສະແດງອຸນຫະພູມກ່ອນບັນທຶກ!',
+        error: buildMissingPhotoError(missingPhotos),
         missing_photos: missingPhotos,
       });
     }

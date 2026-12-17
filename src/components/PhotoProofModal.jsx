@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, Camera, Thermometer, User, Clock, ExternalLink } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Camera, Thermometer, User, Clock, ExternalLink, CheckCircle2 } from 'lucide-react';
 import { trPair } from '../i18n';
 import { formatMetaTime, shortAuthorName } from '../utils/compostWorkflow';
-import { getTempPhotoSrc, phaseShortLabel } from '../utils/tempPhoto';
+import { getTempPhotoSrc, phaseShortLabel, proofPhotoShortLabel } from '../utils/tempPhoto';
 
 export default function PhotoProofModal({
   open,
@@ -40,6 +40,7 @@ export default function PhotoProofModal({
   if (!open || photos.length === 0) return null;
 
   const current = photos[Math.min(index, photos.length - 1)];
+  const isMoldPhoto = current.kind === 'white_mold' || current.key === 'white_mold';
   const src = getTempPhotoSrc(current.photoId, current.localDataUrl);
   const authorDisplay = current.by ? shortAuthorName(current.by, lang) : current.username || '—';
   const timeDisplay = formatMetaTime(current.at);
@@ -67,8 +68,9 @@ export default function PhotoProofModal({
               </span>
             </div>
             <h3 className="text-sm sm:text-base font-semibold text-zinc-950 mt-0.5 truncate">
-              {trPair(lang, 'Ảnh đối chiếu bảng nhiệt độ', 'ຮູບຢືນຢັນໜ້າຈໍອຸນຫະພູມ')} ·{' '}
-              {phaseShortLabel(current.phaseIdx, current.dayNum, lang)}
+              {isMoldPhoto
+                ? trPair(lang, 'Ảnh minh chứng mốc trắng', 'ຮູບຢືນຢັນກວດເຫັດຂາວ')
+                : `${trPair(lang, 'Ảnh đối chiếu bảng nhiệt độ', 'ຮູບຢືນຢັນໜ້າຈໍອຸນຫະພູມ')} · ${phaseShortLabel(current.phaseIdx, current.dayNum, lang)}`}
             </h3>
           </div>
 
@@ -126,15 +128,37 @@ export default function PhotoProofModal({
 
         {/* Verification Comparison Strip */}
         <div className="px-4 sm:px-5 py-3.5 bg-zinc-50 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 text-white text-sm font-mono font-bold">
-              <Thermometer className="w-4 h-4 text-emerald-400" />
-              {current.tempVal !== null && current.tempVal !== undefined ? `${current.tempVal}°C` : '—'}
-            </span>
-            <span className="text-xs text-zinc-500">
-              {trPair(lang, 'Số nhiệt độ nhân viên đã nhập', 'ອຸນຫະພູມທີ່ພະນັກງານບັນທຶກ')}
-            </span>
-          </div>
+          {isMoldPhoto ? (
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold ${
+                  current.moldVal === 'yes'
+                    ? 'bg-emerald-900 text-white'
+                    : 'bg-zinc-900 text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                {current.moldVal === 'yes'
+                  ? trPair(lang, 'Có mốc trắng (ມີ / Có)', 'ມີເຫັດຂາວ (ມີ)')
+                  : current.moldVal === 'no'
+                  ? trPair(lang, 'Không có mốc trắng', 'ບໍ່ມີເຫັດຂາວ')
+                  : trPair(lang, 'Kiểm tra mốc trắng', 'ກວດເຫັດຂາວ')}
+              </span>
+              <span className="text-xs text-zinc-500">
+                {trPair(lang, 'Kết quả nhân viên đã chọn', 'ຜົນກວດກາທີ່ພະນັກງານບັນທຶກ')}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 text-white text-sm font-mono font-bold">
+                <Thermometer className="w-4 h-4 text-emerald-400" />
+                {current.tempVal !== null && current.tempVal !== undefined ? `${current.tempVal}°C` : '—'}
+              </span>
+              <span className="text-xs text-zinc-500">
+                {trPair(lang, 'Số nhiệt độ nhân viên đã nhập', 'ອຸນຫະພູມທີ່ພະນັກງານບັນທຶກ')}
+              </span>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 text-xs text-zinc-600">
             <span className="inline-flex items-center gap-1 font-medium text-zinc-800">
@@ -166,8 +190,10 @@ export default function PhotoProofModal({
                       : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
                   }`}
                 >
-                  {phaseShortLabel(p.phaseIdx, p.dayNum, 'vi')}
-                  {p.tempVal !== null && p.tempVal !== undefined ? ` · ${p.tempVal}°` : ''}
+                  {proofPhotoShortLabel(p, 'vi')}
+                  {p.kind !== 'white_mold' && p.key !== 'white_mold' && p.tempVal !== null && p.tempVal !== undefined
+                    ? ` · ${p.tempVal}°`
+                    : ''}
                 </button>
               );
             })}

@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from "react";
-import { ArrowUpRight, Pin } from "lucide-react";
+import { ArrowUpRight, Pin, Camera, CheckCircle2 } from "lucide-react";
 import { tr, trPair } from "../i18n";
 import QuickEntrySheet from "./QuickEntrySheet";
+import PhotoProofModal from "./PhotoProofModal";
 import {
   analyzeBatch,
   getPhaseTemps,
@@ -11,6 +12,7 @@ import {
   shortAuthorName,
   formatMetaTime,
 } from "../utils/compostWorkflow";
+import { collectBatchTempPhotos } from "../utils/tempPhoto";
 
 export default function MobileCardsView({
   batches,
@@ -24,6 +26,12 @@ export default function MobileCardsView({
     batch: null,
     action: null,
     latestTemp: null,
+  });
+  const [photoViewer, setPhotoViewer] = useState({
+    open: false,
+    batch: null,
+    photos: [],
+    initialKey: null,
   });
 
   const orderedWithStt = useMemo(() => {
@@ -216,32 +224,58 @@ export default function MobileCardsView({
                 {/* Minimal Metadata Line */}
                 {(batch.white_mold ||
                   batch.turn3_date ||
-                  batch.estimated_output) && (
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500 flex-wrap">
-                    <span>
-                      {trPair(lang, "Mốc trắng", "ເຫັດຂາວ")}:{" "}
-                      <span className="text-zinc-800 font-medium">
-                        {batch.white_mold === "yes"
-                          ? "ມີ / Có"
-                          : batch.white_mold === "no"
-                            ? trPair(lang, "Không", "ບໍ່ມີ")
-                            : "–"}
+                  batch.estimated_output) && (() => {
+                  const moldMeta = getFieldAuthor(batch, "white_mold");
+                  const hasMoldPhoto = Boolean(moldMeta?.photoId || moldMeta?.localPhoto);
+                  return (
+                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-500 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>
+                          {trPair(lang, "Mốc trắng", "ເຫັດຂາວ")}:{" "}
+                          <span className="text-zinc-800 font-medium">
+                            {batch.white_mold === "yes"
+                              ? "ມີ / Có"
+                              : batch.white_mold === "no"
+                                ? trPair(lang, "Không", "ບໍ່ມີ")
+                                : "–"}
+                          </span>
+                        </span>
+                        {hasMoldPhoto && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const photos = collectBatchTempPhotos(batch);
+                              if (photos.length > 0) {
+                                setPhotoViewer({
+                                  open: true,
+                                  batch,
+                                  photos,
+                                  initialKey: "white_mold",
+                                });
+                              }
+                            }}
+                            title={trPair(lang, "Xem ảnh mốc trắng", "ເບິ່ງຮູບເຫັດຂາວ")}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10.5px] font-medium cursor-pointer"
+                          >
+                            <Camera className="w-3 h-3" />
+                            <span>{trPair(lang, "Ảnh", "ຮູບ")}</span>
+                          </button>
+                        )}
                       </span>
-                    </span>
 
-                    {(batch.turn3_date || batch.estimated_output) && (
-                      <span className="text-zinc-800 font-medium font-mono text-[11px]">
-                        {batch.turn3_date
-                          ? `${trPair(lang, "Đ3", "ຄ3")} ${formatShortDate(batch.turn3_date).slice(0, 5)}`
-                          : ""}
-                        {batch.turn3_date && batch.estimated_output
-                          ? " · "
-                          : ""}
-                        {batch.estimated_output || ""}
-                      </span>
-                    )}
-                  </div>
-                )}
+                      {(batch.estimated_output || batch.turn3_date) && (
+                        <span className="text-zinc-800 font-medium font-mono text-[11px]">
+                          {batch.estimated_output || ""}
+                          {batch.estimated_output && batch.turn3_date ? " · " : ""}
+                          {batch.turn3_date
+                            ? `${trPair(lang, "Xong", "ສຳເລັດ")} ${formatShortDate(batch.turn3_date).slice(0, 5)}`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Thumb-Sized Bottom Action Row (wraps cleanly on narrow bilingual screens) */}
@@ -277,13 +311,22 @@ export default function MobileCardsView({
                           info.latestTemp,
                         )
                       }
-                      className="h-10 sm:h-9 px-3 rounded-xl text-xs font-medium border bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 active:bg-zinc-50 transition cursor-pointer whitespace-nowrap shrink-0"
+                      className={`h-10 sm:h-9 px-3 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1 ${
+                        info.altTurnAction.type === "complete_batch"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-400 active:bg-emerald-100"
+                          : "bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 active:bg-zinc-50"
+                      }`}
                     >
-                      {trPair(
-                        lang,
-                        info.altTurnAction.shortVi,
-                        info.altTurnAction.shortLo,
+                      {info.altTurnAction.type === "complete_batch" && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       )}
+                      <span>
+                        {trPair(
+                          lang,
+                          info.altTurnAction.shortVi,
+                          info.altTurnAction.shortLo,
+                        )}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -313,6 +356,16 @@ export default function MobileCardsView({
         requirePhoto={true}
         onClose={() => setSheetState((s) => ({ ...s, open: false }))}
         onSaveBatch={onQuickSaveBatch}
+      />
+
+      <PhotoProofModal
+        open={photoViewer.open}
+        batch={photoViewer.batch}
+        photos={photoViewer.photos}
+        initialKey={photoViewer.initialKey}
+        lang={lang}
+        onClose={() => setPhotoViewer((s) => ({ ...s, open: false }))}
+        onOpenBatchDetail={onEditBatch}
       />
     </>
   );
