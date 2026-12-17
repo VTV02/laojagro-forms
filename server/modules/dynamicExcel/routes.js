@@ -5,9 +5,10 @@ import {
   dbGet,
   dbRun,
   ensureDynamicFormTables,
+  ensureWellMonitorTables,
   getRuntimeBinding,
 } from '../../db.js';
-import { canAccessDept, requireAdmin, requireAuth } from '../../middleware/auth.js';
+import { canAccessDept, isFormVisibleToUser, requireAdmin, requireAuth } from '../../middleware/auth.js';
 import {
   colToLetter,
   exportDynamicExcel,
@@ -266,6 +267,7 @@ async function loadTemplateBuffer(tplRow) {
 }
 
 async function loadAccessibleForm(req, res) {
+  await ensureWellMonitorTables();
   const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.formId]);
   if (!form) {
     res.status(404).json({ error: 'Không tìm thấy biểu mẫu / ບໍ່ພົບແບບຟອມ' });
@@ -273,6 +275,12 @@ async function loadAccessibleForm(req, res) {
   }
   if (!canAccessDept(req.user, form.department_id)) {
     res.status(403).json({ error: 'Bạn không thuộc phân quyền phòng ban này' });
+    return null;
+  }
+  if (!isFormVisibleToUser(req.user, form)) {
+    res.status(403).json({
+      error: 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin) / ແບບຟອມຢູ່ໃນໂໝດທົດສອບ (ສະເພາະແອັດມິນ)',
+    });
     return null;
   }
   return form;

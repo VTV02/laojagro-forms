@@ -11,6 +11,8 @@ import {
   X,
   Upload,
   Trash2,
+  SlidersHorizontal,
+  EyeOff,
 } from 'lucide-react';
 import { trPair } from '../i18n';
 import { apiFetch } from '../offlineStore';
@@ -48,6 +50,7 @@ export default function DepartmentHubView({
   forms,
   onSelectForm,
   onRefreshWorkspace,
+  onOpenFormSettings,
   showToast,
 }) {
   const isAdmin = user?.role === 'admin';
@@ -130,7 +133,17 @@ export default function DepartmentHubView({
         </h2>
 
         {isAdmin && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {onOpenFormSettings && (
+              <button
+                type="button"
+                onClick={onOpenFormSettings}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-zinc-200 hover:border-zinc-300 text-zinc-800 text-xs font-medium shadow-2xs transition cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
+                <span>{trPair(lang, 'Hiển thị', 'ການສະແດງ')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setNewDeptModal(true)}
@@ -199,7 +212,8 @@ export default function DepartmentHubView({
           const dept = departments.find((d) => d.id === form.department_id);
           const style = ACCENT_STYLES[dept?.accent] || ACCENT_STYLES.zinc;
           const isReady = hasFormModule(form.module_key);
-          const isSystemBuiltIn = form.module_key === 'compost_f1';
+          const isSystemBuiltIn =
+            form.module_key === 'compost_f1' || form.module_key === 'well_monitor';
 
           return (
             <div
@@ -233,6 +247,12 @@ export default function DepartmentHubView({
                     <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-800 font-mono text-[11px] font-semibold">
                       {form.form_code}
                     </span>
+                    {isAdmin && Number(form.is_visible ?? 1) === 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 text-white text-[10.5px] font-medium">
+                        <EyeOff className="w-3 h-3" />
+                        {trPair(lang, 'Chỉ Admin · Test', 'ສະເພາະແອັດມິນ')}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">

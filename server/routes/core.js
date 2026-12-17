@@ -5,6 +5,7 @@ import {
   dbAll,
   dbGet,
   dbRun,
+  ensureWellMonitorTables,
   getDbPath,
   getEnv,
   getRuntimeBinding,
@@ -74,15 +75,21 @@ router.get(
   '/workspace',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const isGlobal = req.user.role === 'admin' || !req.user.department_id;
+    await ensureWellMonitorTables();
+    const isAdmin = req.user.role === 'admin';
+    const isGlobal = isAdmin || !req.user.department_id;
     const departments = isGlobal
       ? await dbAll('SELECT * FROM departments WHERE active = 1 ORDER BY sort_order ASC, created_at ASC')
       : await dbAll('SELECT * FROM departments WHERE id = ? AND active = 1', [req.user.department_id]);
 
-    const forms = isGlobal
+    const forms = isAdmin
       ? await dbAll('SELECT * FROM form_definitions ORDER BY is_pinned DESC, created_at ASC')
+      : isGlobal
+      ? await dbAll(
+          'SELECT * FROM form_definitions WHERE COALESCE(is_visible, 1) = 1 ORDER BY is_pinned DESC, created_at ASC'
+        )
       : await dbAll(
-          'SELECT * FROM form_definitions WHERE department_id = ? ORDER BY is_pinned DESC, created_at ASC',
+          'SELECT * FROM form_definitions WHERE department_id = ? AND COALESCE(is_visible, 1) = 1 ORDER BY is_pinned DESC, created_at ASC',
           [req.user.department_id]
         );
 
@@ -239,9 +246,9 @@ router.delete(
     if (!existing) {
       return res.status(404).json({ error: 'Không tìm thấy biểu mẫu / ບໍ່ພົບແບບຟອມ' });
     }
-    if (existing.module_key === 'compost_f1') {
+    if (existing.module_key === 'compost_f1' || existing.module_key === 'well_monitor') {
       return res.status(400).json({
-        error: 'Không thể xóa biểu mẫu hệ thống mặc định G-LJ-TC-08-F1',
+        error: `Không thể xóa biểu mẫu hệ thống mặc định ${existing.form_code}`,
       });
     }
     await deleteDynamicFormAssets(existing.id);
@@ -260,12 +267,47 @@ router.put(
   '/forms/:id/pin',
   requireAuth,
   asyncHandler(async (req, res) => {
+    await ensureWellMonitorTables();
     const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
     if (!form) return res.status(404).json({ error: 'Form not found' });
     if (!canAccessDept(req.user, form.department_id)) return res.status(403).json({ error: 'Forbidden' });
+    if (req.user.role !== 'admin' && Number(form.is_visible ?? 1) === 0) {
+      return res.status(403).json({ error: 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin)' });
+    }
     const nextPin = form.is_pinned ? 0 : 1;
     await dbRun('UPDATE form_definitions SET is_pinned = ? WHERE id = ?', [nextPin, form.id]);
     res.json({ ok: true, is_pinned: nextPin });
+  })
+);
+
+router.put(
+  '/forms/:id/visibility',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await ensureWellMonitorTables();
+    const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
+    if (!form) {
+      return res.status(404).json({ error: 'Không tìm thấy biểu mẫu / ບໍ່ພົບແບບຟອມ' });
+    }
+    const nextVisible =
+      req.body && typeof req.body.is_visible === 'boolean'
+        ? req.body.is_visible
+          ? 1
+          : 0
+        : Number(form.is_visible ?? 1) === 1
+        ? 0
+        : 1;
+
+    await dbRun('UPDATE form_definitions SET is_visible = ? WHERE id = ?', [nextVisible, form.id]);
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      form.id,
+      'toggle_form_visibility',
+      req.user.username,
+      JSON.stringify({ form_code: form.form_code, is_visible: nextVisible }),
+    ]);
+    const updated = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [form.id]);
+    res.json({ ok: true, form: updated });
   })
 );
 

@@ -261,6 +261,93 @@ export async function ensureDynamicFormTables() {
   _dynamicTablesReady = true;
 }
 
+let _wellTablesReady = false;
+
+export async function ensureWellMonitorTables() {
+  if (_wellTablesReady) return;
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS well_months (
+      ym TEXT PRIMARY KEY,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      well_count INTEGER NOT NULL DEFAULT 9,
+      opening_meters_json TEXT NOT NULL DEFAULT '{}',
+      water_levels_json TEXT NOT NULL DEFAULT '{}',
+      meta_json TEXT NOT NULL DEFAULT '{}',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_by TEXT DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS well_daily_logs (
+      log_date TEXT PRIMARY KEY,
+      ym TEXT NOT NULL,
+      day_num INTEGER NOT NULL,
+      meters_json TEXT NOT NULL DEFAULT '{}',
+      resets_json TEXT NOT NULL DEFAULT '{}',
+      field_meta TEXT NOT NULL DEFAULT '{}',
+      operator_name TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_by TEXT DEFAULT '',
+      updated_by TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  await dbRun(
+    'CREATE INDEX IF NOT EXISTS idx_well_daily_ym ON well_daily_logs(ym, day_num)'
+  );
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS well_photos (
+      id TEXT PRIMARY KEY,
+      ym TEXT NOT NULL,
+      log_date TEXT NOT NULL DEFAULT '',
+      field_key TEXT NOT NULL,
+      reading_value REAL,
+      image_data TEXT NOT NULL DEFAULT '',
+      r2_key TEXT NOT NULL DEFAULT '',
+      captured_at TEXT NOT NULL DEFAULT (datetime('now')),
+      captured_by TEXT DEFAULT '',
+      captured_username TEXT DEFAULT ''
+    )
+  `);
+  await dbRun(
+    'CREATE INDEX IF NOT EXISTS idx_well_photos_ym ON well_photos(ym, log_date, field_key)'
+  );
+
+  // Safe migration: add `is_visible` column on form_definitions for Admin staging/visibility toggle
+  if (!(await hasColumn('form_definitions', 'is_visible'))) {
+    await dbRun('ALTER TABLE form_definitions ADD COLUMN is_visible INTEGER NOT NULL DEFAULT 1');
+    // Put well_monitor into Admin-only test mode initially on existing DBs
+    await dbRun("UPDATE form_definitions SET is_visible = 0 WHERE id = 'form-tc-well-01'");
+  }
+
+  // Ensure built-in Well Monitoring form definition exists in Ban Kỹ Thuật (TC) — hidden (Admin-only test) by default
+  await dbRun(
+    `INSERT OR IGNORE INTO form_definitions (
+      id, department_id, form_code, title_vi, title_lo,
+      description_vi, description_lo, effective_date, module_key, status, is_pinned, is_visible
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      'form-tc-well-01',
+      'dept-tc',
+      'TD-GK-01',
+      'Theo dõi vận hành hệ giếng khoan',
+      'ຕິດຕາມໃຊ້ງານລະບົບນ້ຳບາດານ',
+      'Ghi chỉ số đồng hồ 9 giếng khoan lúc 9h sáng hàng ngày, tự tính tiêu thụ/lũy kế & đo mực nước ngày 01 hàng tháng',
+      'ຈົດເລກດັດສະນີໂມງນ້ຳ 9 ບາດານ 9 ໂມງເຊົ້າທຸກມື້, ຄິດໄລ່ການໃຊ້ນ້ຳສະສົມ ແລະ ແທກລະດັບນ້ຳວັນທີ 1 ທຸກເດືອນ',
+      '05/2026',
+      'well_monitor',
+      'active',
+      1,
+      0,
+    ]
+  );
+
+  _wellTablesReady = true;
+}
+
 export async function initDbOnce() {
   if (_initDone) return;
   // Fast path on already-initialized Turso DB: single roundtrip check
@@ -312,6 +399,7 @@ export async function initDb() {
       module_key TEXT NOT NULL DEFAULT 'generic',
       status TEXT NOT NULL DEFAULT 'active',
       is_pinned INTEGER NOT NULL DEFAULT 0,
+      is_visible INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -595,17 +683,22 @@ export async function initDb() {
       }
     }
   }
+
+  await ensureWellMonitorTables();
 }
 
 export async function exportJsonBackup() {
   await ensureDynamicFormTables();
-  const [departments, form_definitions, form_templates, dynamic_form_records, users, compost_batches, audit_logs] = await Promise.all([
+  await ensureWellMonitorTables();
+  const [departments, form_definitions, form_templates, dynamic_form_records, users, compost_batches, well_months, well_daily_logs, audit_logs] = await Promise.all([
     dbAll('SELECT * FROM departments ORDER BY sort_order ASC'),
     dbAll('SELECT * FROM form_definitions ORDER BY created_at ASC'),
     dbAll('SELECT form_id, file_name, sheet_name, sheet_path, header_start_row, header_end_row, data_start_row, footer_start_row, schema_json, template_r2_key, updated_by, updated_at FROM form_templates'),
     dbAll('SELECT * FROM dynamic_form_records ORDER BY created_at ASC'),
     dbAll('SELECT id, username, full_name, role, department_id, preferred_lang, active, created_at FROM users ORDER BY created_at ASC'),
     dbAll('SELECT * FROM compost_batches ORDER BY start_date ASC, created_at ASC'),
+    dbAll('SELECT * FROM well_months ORDER BY ym ASC'),
+    dbAll('SELECT * FROM well_daily_logs ORDER BY log_date ASC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
   ]);
   return {
@@ -617,6 +710,8 @@ export async function exportJsonBackup() {
     dynamic_form_records,
     users,
     compost_batches,
+    well_months,
+    well_daily_logs,
     audit_logs,
   };
 }

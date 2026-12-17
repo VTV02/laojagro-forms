@@ -1,4 +1,5 @@
 import CompostF1Module from './compostF1/CompostF1Module';
+import WellMonitorModule from './wellMonitor/WellMonitorModule';
 import DynamicExcelModule from './dynamicExcel/DynamicExcelModule';
 
 /**
@@ -11,6 +12,10 @@ export const FORM_MODULE_REGISTRY = {
   compost_f1: {
     key: 'compost_f1',
     component: CompostF1Module,
+  },
+  well_monitor: {
+    key: 'well_monitor',
+    component: WellMonitorModule,
   },
   dynamic_excel: {
     key: 'dynamic_excel',

@@ -1,4 +1,4 @@
-import { dbGet, verifyToken } from '../db.js';
+import { dbGet, ensureWellMonitorTables, verifyToken } from '../db.js';
 
 export async function enrichUser(u) {
   if (!u) return null;
@@ -24,12 +24,29 @@ export function canAccessDept(user, deptId) {
   return user.department_id === deptId;
 }
 
-export async function getFormDepartmentId(moduleKey, fallbackDeptId = 'dept-tc') {
+export function isFormVisibleToUser(user, formRow) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  if (!formRow) return true;
+  return Number(formRow.is_visible ?? 1) !== 0;
+}
+
+export async function getFormAccessInfo(moduleKey, fallbackDeptId = 'dept-tc') {
+  await ensureWellMonitorTables();
   const row = await dbGet(
-    'SELECT department_id FROM form_definitions WHERE module_key = ? LIMIT 1',
+    'SELECT id, department_id, COALESCE(is_visible, 1) AS is_visible FROM form_definitions WHERE module_key = ? LIMIT 1',
     [moduleKey]
   );
-  return row?.department_id || fallbackDeptId;
+  return {
+    id: row?.id || null,
+    department_id: row?.department_id || fallbackDeptId,
+    is_visible: row ? Number(row.is_visible ?? 1) : 1,
+  };
+}
+
+export async function getFormDepartmentId(moduleKey, fallbackDeptId = 'dept-tc') {
+  const info = await getFormAccessInfo(moduleKey, fallbackDeptId);
+  return info.department_id;
 }
 
 export async function requireAuth(req, res, next) {

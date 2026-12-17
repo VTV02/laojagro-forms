@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { dbAll, dbGet, dbRun, ensurePhotoTable, getRuntimeBinding } from '../../db.js';
-import { canAccessDept, getFormDepartmentId, requireAuth } from '../../middleware/auth.js';
+import { canAccessDept, getFormAccessInfo, isFormVisibleToUser, requireAuth } from '../../middleware/auth.js';
 import { generateCompostExcel } from '../../excelExporter.js';
 
 const router = express.Router();
@@ -11,9 +11,14 @@ const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, ne
 
 async function checkCompostAccess(req, res, next) {
   try {
-    const deptId = await getFormDepartmentId(MODULE_KEY, 'dept-tc');
-    if (!canAccessDept(req.user, deptId)) {
+    const formInfo = await getFormAccessInfo(MODULE_KEY, 'dept-tc');
+    if (!canAccessDept(req.user, formInfo.department_id)) {
       return res.status(403).json({ error: 'Bạn không thuộc phân quyền Ban Kỹ Thuật (TC)' });
+    }
+    if (!isFormVisibleToUser(req.user, formInfo)) {
+      return res.status(403).json({
+        error: 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin) / ແບບຟອມຢູ່ໃນໂໝດທົດສອບ (ສະເພາະແອັດມິນ)',
+      });
     }
     next();
   } catch (err) {

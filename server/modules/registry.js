@@ -1,4 +1,5 @@
 import compostF1Router, { getCompostRecordCount } from './compostF1/routes.js';
+import wellMonitorRouter, { getWellMonitorRecordCount } from './wellMonitor/routes.js';
 import dynamicExcelRouter, { getDynamicFormRecordCount } from './dynamicExcel/routes.js';
 
 /**
@@ -15,6 +16,13 @@ export const FORM_MODULES = [
     // Legacy top-level `/api/batches` & `/api/export/xlsx` alias kept for zero-downtime compatibility
     legacyMountRoot: true,
     countRecords: getCompostRecordCount,
+  },
+  {
+    key: 'well_monitor',
+    slug: 'well-monitor',
+    router: wellMonitorRouter,
+    legacyMountRoot: false,
+    countRecords: getWellMonitorRecordCount,
   },
   {
     key: 'dynamic_excel',

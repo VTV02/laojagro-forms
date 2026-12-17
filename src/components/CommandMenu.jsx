@@ -118,6 +118,33 @@ export default function CommandMenu({
       );
     }
 
+    if (canUseActiveForm && activeForm?.module_key === 'well_monitor') {
+      list.push(
+        {
+          id: 'act-well-new',
+          group: trPair(lang, 'Thao tác nhanh', 'ຄຳສັ່ງດ່ວນ'),
+          icon: Plus,
+          title: trPair(lang, 'Ghi chỉ số giếng khoan 9h sáng', 'ຈົດເລກໂມງນ້ຳ 9 ໂມງເຊົ້າ'),
+          subtitle: activeForm.title_vi,
+          onSelect: () => {
+            onCreateInActiveForm?.();
+            onClose();
+          },
+        },
+        {
+          id: 'act-well-export',
+          group: trPair(lang, 'Thao tác nhanh', 'ຄຳສັ່ງດ່ວນ'),
+          icon: FileSpreadsheet,
+          title: trPair(lang, 'Xuất phiếu giếng khoan Excel (.xlsx)', 'ສົ່ງອອກຟາຍ Excel (.xlsx)'),
+          subtitle: `${activeForm.form_code} · A4 Landscape`,
+          onSelect: () => {
+            onExportActiveForm?.();
+            onClose();
+          },
+        }
+      );
+    }
+
     list.push({
       id: 'act-lang',
       group: trPair(lang, 'Thao tác nhanh', 'ຄຳສັ່ງດ່ວນ'),

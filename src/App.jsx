@@ -4,6 +4,8 @@ import {
   Search,
   LogOut,
   Users,
+  SlidersHorizontal,
+  EyeOff,
   Smartphone,
   CheckCircle2,
   ChevronRight,
@@ -25,8 +27,56 @@ import { getFormModule, hasFormModule } from './modules/registry';
 import LoginView from './components/LoginView';
 import DepartmentHubView from './components/DepartmentHubView';
 import UsersModal from './components/UsersModal';
+import FormSettingsModal from './components/FormSettingsModal';
 import PwaInstallModal from './components/PwaInstallModal';
 import CommandMenu from './components/CommandMenu';
+
+const ROUTE_STORAGE_KEY = 'laojagro_active_form_v1';
+
+function readStoredRoute() {
+  if (typeof window === 'undefined') return { mode: 'auto', formId: null };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qForm = params.get('form');
+    if (qForm === 'hub') return { mode: 'hub', formId: null };
+    if (qForm) return { mode: 'form', formId: qForm };
+
+    const saved = localStorage.getItem(ROUTE_STORAGE_KEY);
+    if (saved === '__hub__') return { mode: 'hub', formId: null };
+    if (saved) return { mode: 'form', formId: saved };
+  } catch {
+    // ignore storage/URL read errors
+  }
+  return { mode: 'auto', formId: null };
+}
+
+function writeStoredRoute(formId, { push = false } = {}) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ROUTE_STORAGE_KEY, formId ? formId : '__hub__');
+    const url = new URL(window.location.href);
+    url.searchParams.set('form', formId ? formId : 'hub');
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      if (push) window.history.pushState({ formId }, '', nextUrl);
+      else window.history.replaceState({ formId }, '', nextUrl);
+    }
+  } catch {
+    // ignore storage/history errors
+  }
+}
+
+function clearStoredRoute() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(ROUTE_STORAGE_KEY);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('form');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * Multi-Department Form Platform Shell.
@@ -36,9 +86,14 @@ export default function App() {
   const [session, setSession] = useState(() => getAuthSession());
   const [lang, setLang] = useState(() => getSavedLang());
   const [workspace, setWorkspace] = useState(() => getCachedWorkspace());
-  // null = Department Hub; otherwise form `id` (e.g. 'form-tc-08-f1')
-  const [activeFormId, setActiveFormId] = useState(null);
+  // null = Department Hub; otherwise form `id` (e.g. 'form-tc-08-f1', 'form-tc-well-01')
+  const [activeFormId, setActiveFormId] = useState(() => readStoredRoute().formId);
   const [hasAutoRouted, setHasAutoRouted] = useState(false);
+
+  function navigateToForm(formId, { push = true } = {}) {
+    setActiveFormId(formId || null);
+    writeStoredRoute(formId || null, { push });
+  }
 
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
@@ -52,6 +107,7 @@ export default function App() {
   // Shared platform modals + Command Palette bridge
   const [cmdOpen, setCmdOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [pwaOpen, setPwaOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [cmdBatches, setCmdBatches] = useState([]);
@@ -71,10 +127,21 @@ export default function App() {
 
   function handleAuthExpired() {
     clearAuthSession();
+    clearStoredRoute();
     setSession({ token: '', user: null });
     setActiveFormId(null);
     setHasAutoRouted(false);
   }
+
+  // Sync browser Back / Forward with active form or Hub
+  useEffect(() => {
+    const onPopState = () => {
+      const route = readStoredRoute();
+      setActiveFormId(route.mode === 'form' ? route.formId : null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1023px)');
@@ -93,13 +160,21 @@ export default function App() {
 
       if (autoRouteIfNeeded || !hasAutoRouted) {
         const runnableForms = (ws.forms || []).filter((f) => hasFormModule(f.module_key));
-        // Auto-open the first active runnable form for the user's department (zero wasted clicks!)
-        if (runnableForms.length > 0) {
-          setActiveFormId((curr) =>
-            curr && runnableForms.some((f) => f.id === curr) ? curr : runnableForms[0].id
-          );
+        const route = readStoredRoute();
+
+        if (route.mode === 'hub') {
+          setActiveFormId(null);
+          writeStoredRoute(null, { push: false });
+        } else if (route.mode === 'form' && runnableForms.some((f) => f.id === route.formId)) {
+          setActiveFormId(route.formId);
+          writeStoredRoute(route.formId, { push: false });
+        } else if (runnableForms.length > 0) {
+          const targetId = runnableForms[0].id;
+          setActiveFormId(targetId);
+          writeStoredRoute(targetId, { push: false });
         } else {
           setActiveFormId(null);
+          writeStoredRoute(null, { push: false });
         }
         setHasAutoRouted(true);
       }
@@ -164,6 +239,7 @@ export default function App() {
   function handleLoginSuccess(token, user) {
     saveAuthSession(token, user);
     if (user?.preferred_lang) setLang(user.preferred_lang);
+    clearStoredRoute();
     setHasAutoRouted(false);
     setActiveFormId(null);
     setCmdBatches([]);
@@ -182,6 +258,7 @@ export default function App() {
       if (!ok) return;
     }
     clearAuthSession();
+    clearStoredRoute();
     setSession({ token: '', user: null });
     setActiveFormId(null);
     setHasAutoRouted(false);
@@ -259,7 +336,7 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => setActiveFormId(null)}
+              onClick={() => navigateToForm(null)}
               className="flex items-center rounded-xl hover:bg-zinc-100 transition cursor-pointer shrink-0"
             >
               <img
@@ -273,7 +350,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setActiveFormId(null)}
+              onClick={() => navigateToForm(null)}
               title={userDeptLabel}
               className={`shrink-0 sm:shrink sm:min-w-0 inline-flex items-center justify-center sm:justify-start gap-1.5 h-8 px-2 sm:px-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 !activeForm
@@ -295,6 +372,17 @@ export default function App() {
                   <span className="font-mono text-[11px] text-zinc-500 shrink-0">{activeForm.form_code}</span>
                   <span className="truncate">{trPair(lang, activeForm.title_vi, activeForm.title_lo)}</span>
                 </div>
+                {isAdmin && Number(activeForm.is_visible ?? 1) === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    title={trPair(lang, 'Biểu mẫu đang ẩn (chỉ Admin) — bấm để cài đặt hiển thị', 'ສະເພາະແອັດມິນ — ກົດເພື່ອຕັ້ງຄ່າ')}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 text-white text-[10.5px] font-medium cursor-pointer shrink-0 hover:bg-zinc-800 transition"
+                  >
+                    <EyeOff className="w-3 h-3 shrink-0" />
+                    <span className="hidden md:inline">{trPair(lang, 'Chỉ Admin', 'ສະເພາະແອັດມິນ')}</span>
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -396,14 +484,24 @@ export default function App() {
             </button>
 
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setUsersOpen(true)}
-                title={tr(lang, 'manageUsers')}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer shrink-0"
-              >
-                <Users className="w-4 h-4 shrink-0" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  title={trPair(lang, 'Cài đặt hiển thị biểu mẫu', 'ຕັ້ງຄ່າການສະແດງແບບຟອມ')}
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer shrink-0"
+                >
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUsersOpen(true)}
+                  title={tr(lang, 'manageUsers')}
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 transition cursor-pointer shrink-0"
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                </button>
+              </>
             )}
 
             <button
@@ -427,10 +525,11 @@ export default function App() {
             forms={workspace.forms || []}
             onSelectForm={(form) => {
               if (hasFormModule(form.module_key)) {
-                setActiveFormId(form.id);
+                navigateToForm(form.id);
               }
             }}
             onRefreshWorkspace={() => refreshWorkspace(false)}
+            onOpenFormSettings={() => setSettingsOpen(true)}
             showToast={showToast}
           />
         ) : (
@@ -443,7 +542,7 @@ export default function App() {
             syncVersion={syncVersion}
             externalTrigger={moduleTrigger}
             onClearExternalTrigger={() => setModuleTrigger(null)}
-            onOpenHub={() => setActiveFormId(null)}
+            onOpenHub={() => navigateToForm(null)}
             onRefreshWorkspace={() => refreshWorkspace(false)}
             onPendingCountChange={setPendingCount}
             onBatchesLoaded={setCmdBatches}
@@ -462,10 +561,10 @@ export default function App() {
         canUseActiveForm={Boolean(activeForm)}
         activeForm={activeForm}
         onClose={() => setCmdOpen(false)}
-        onOpenHub={() => setActiveFormId(null)}
+        onOpenHub={() => navigateToForm(null)}
         onSelectForm={(f) => {
-          if (hasFormModule(f.module_key)) setActiveFormId(f.id);
-          else setActiveFormId(null);
+          if (hasFormModule(f.module_key)) navigateToForm(f.id);
+          else navigateToForm(null);
         }}
         onCreateInActiveForm={() => setModuleTrigger({ type: 'create', ts: Date.now() })}
         onExportActiveForm={() => setModuleTrigger({ type: 'export', ts: Date.now() })}
@@ -480,6 +579,18 @@ export default function App() {
         departments={workspace.departments || []}
         onClose={() => setUsersOpen(false)}
       />
+
+      {isAdmin && (
+        <FormSettingsModal
+          open={settingsOpen}
+          lang={lang}
+          departments={workspace.departments || []}
+          forms={workspace.forms || []}
+          onClose={() => setSettingsOpen(false)}
+          onRefreshWorkspace={() => refreshWorkspace(false)}
+          showToast={showToast}
+        />
+      )}
 
       <PwaInstallModal
         open={pwaOpen}
