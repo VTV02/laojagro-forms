@@ -190,11 +190,9 @@ function buildHeaderRowsXml(L) {
     else if (c === L.turn2Col) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>8</v></c>`);
     else if (c === L.p2Start) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>9</v></c>`);
     else if (c > L.p2Start && c <= L.p2End) r5Cells.push(`<c r="${ref}" s="29"/>`);
-    else if (c === L.turn3Col) {
-      r5Cells.push(`<c r="${ref}" s="29" t="inlineStr"><is><t xml:space="preserve">ວັນທີສຳເລັດ/\nNgày hoàn thành\n(dd/mm/yy)</t></is></c>`);
-    } else if (c === L.outputCol) {
-      r5Cells.push(`<c r="${ref}" s="29" t="inlineStr"><is><t xml:space="preserve">ປະລິມານຝຸ່ນສົດ\nKhối lượng phân tươi\n(tấn)</t></is></c>`);
-    } else if (c === L.notesCol) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>12</v></c>`);
+    else if (c === L.turn3Col) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>10</v></c>`);
+    else if (c === L.outputCol) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>11</v></c>`);
+    else if (c === L.notesCol) r5Cells.push(`<c r="${ref}" s="29" t="s"><v>12</v></c>`);
   }
   const row5 = `<row r="5" spans="${spans}" s="10" customFormat="1" ht="84.75" customHeight="1" x14ac:dyDescent="0.25">${r5Cells.join('')}</row>`;
 
@@ -272,7 +270,7 @@ function buildDataRowXml(rowNum, stt, batch, isLastRow, L, options) {
       val = batch ? (t2[c - L.p2Start] ?? null) : null;
     } else if (c === L.turn3Col) {
       styleId = isLastRow ? '23' : '19';
-      val = batch ? formatExportDate(batch.turn3_date, dateFormat) : null;
+      val = null;
       forceString = true;
     } else if (c === L.outputCol) {
       styleId = isLastRow ? '24' : '19';

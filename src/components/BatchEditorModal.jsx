@@ -82,7 +82,7 @@ export default function BatchEditorModal({
     if (canEditLocked || !batch?.id) return false;
     if (phaseIdx === 0 && isFilled(batch.turn1_date)) return true;
     if (phaseIdx === 1 && isFilled(batch.turn2_date)) return true;
-    if (phaseIdx === 2 && isFilled(batch.turn3_date)) return true;
+    if (phaseIdx === 2 && (batch.status === 'completed' || isFilled(batch.turn3_date))) return true;
     return false;
   }
 
@@ -108,7 +108,8 @@ export default function BatchEditorModal({
         t2_temps: t2.map((v) => (v === null ? '' : v)),
         turn1_date: batch.turn1_date || '',
         turn2_date: batch.turn2_date || '',
-        turn3_date: batch.turn3_date || '',
+        turn3_date: '',
+        status: batch.status || 'active',
         estimated_output: batch.estimated_output || '',
         notes: batch.notes || '',
       });
@@ -357,6 +358,8 @@ export default function BatchEditorModal({
     try {
       const payload = {
         ...form,
+        turn3_date: null,
+        status: form.status === 'completed' ? 'completed' : 'active',
         estimated_output: formattedWeight,
         t0_temps: nextArrays[0],
         t1_temps: nextArrays[1],
@@ -1151,47 +1154,69 @@ export default function BatchEditorModal({
 
           {activeTab === 3 && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-emerald-50/45 border border-emerald-200/80 space-y-2.5">
-                <label className="block text-xs font-semibold text-emerald-950 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  {tr(lang, 'turn3Date')} (dd/mm/yy)
-                </label>
-                <p className="text-[11px] text-emerald-800/80">
+              <div
+                className={`p-4 rounded-2xl border space-y-3 ${
+                  form.status === 'completed'
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-zinc-50/80 border-zinc-200/80'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
+                    <CheckCircle2
+                      className={`w-4 h-4 ${
+                        form.status === 'completed' ? 'text-emerald-600' : 'text-zinc-400'
+                      }`}
+                    />
+                    <span>
+                      {form.status === 'completed'
+                        ? trPair(lang, 'Mẻ ủ đã hoàn thành', 'ກອງຝຸ່ນສຳເລັດແລ້ວ')
+                        : trPair(lang, 'Trạng thái mẻ ủ: Đang theo dõi', 'ສະຖານະ: ກຳລັງຕິດຕາມ')}
+                    </span>
+                  </div>
+                  {form.status === 'completed' && !canEditLocked && (
+                    <Lock className="w-3.5 h-3.5 text-zinc-400" />
+                  )}
+                </div>
+
+                <p className="text-[11px] text-zinc-500">
                   {trPair(
                     lang,
-                    'Quy trình mới: sau Đảo lần 2 và theo dõi nhiệt độ đạt yêu cầu, chọn Ngày hoàn thành để chốt mẻ (bỏ đảo lần 3).',
-                    'ຂັ້ນຕອນໃໝ່: ຫຼັງຄົນເທື່ອ 2 ແລະ ຕິດຕາມອຸນຫະພູມແລ້ວ, ເລືອກວັນທີສຳເລັດເພື່ອປິດກອງຝຸ່ນ.'
+                    'Sau Đảo lần 2 và theo dõi nhiệt độ đạt yêu cầu, bấm Hoàn thành để chốt mẻ. Cột Đảo lần 3 trên biểu mẫu F1 được giữ nguyên mẫu gốc và tự động để trống.',
+                    'ຫຼັງຄົນເທື່ອ 2 ແລະ ຕິດຕາມອຸນຫະພູມແລ້ວ, ກົດສຳເລັດເພື່ອປິດກອງຝຸ່ນ. ຖັນຄົນເທື່ອ 3 ໃນແບບຟອມ F1 ຈະປະຫວ່າງໄວ້.'
                   )}
                 </p>
-                <div className="flex gap-2 flex-wrap">
-                  <div className="flex-1 min-w-[150px]">
-                    <PinDatePicker
-                      value={form.turn3_date}
-                      onChange={(iso) => updateField('turn3_date', iso)}
-                      lang={lang}
-                      disabled={isLocked('turn3_date')}
-                    />
-                  </div>
-                  {!isLocked('turn3_date') && (
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {form.status !== 'completed' ? (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, status: 'completed', turn3_date: '' }))}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {trPair(lang, 'Đánh dấu hoàn thành mẻ ủ', 'ໝາຍວ່າສຳເລັດກອງຝຸ່ນ')}
+                    </button>
+                  ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => updateField('turn3_date', todayIso())}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition"
-                      >
-                        {trPair(lang, 'Hoàn thành hôm nay', 'ສຳເລັດມື້ນີ້')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateField('turn3_date', offsetIsoDate(-1))}
-                        className="px-3.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-700 text-xs font-medium cursor-pointer"
-                      >
-                        {trPair(lang, 'Hôm qua', 'ມື້ວານ')}
-                      </button>
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">
+                        <Check className="w-3.5 h-3.5" />
+                        {trPair(lang, 'Đã hoàn thành', 'ສຳເລັດແລ້ວ')}
+                      </span>
+                      {canEditLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setForm((prev) => ({ ...prev, status: 'active', turn3_date: '' }))}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-zinc-200 hover:border-zinc-400 text-zinc-700 text-xs font-medium cursor-pointer"
+                        >
+                          {trPair(lang, 'Mở lại (Đang ủ)', 'ເປີດຄືນ (ກຳລັງໝັກ)')}
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
-                {form.turn3_date && renderAuthorTag('turn3_date')}
+
+                {form.status === 'completed' && renderAuthorTag('completed')}
               </div>
 
               <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200/70 flex items-center justify-between gap-2 text-xs">

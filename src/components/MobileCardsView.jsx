@@ -264,13 +264,9 @@ export default function MobileCardsView({
                         )}
                       </span>
 
-                      {(batch.estimated_output || batch.turn3_date) && (
+                      {batch.estimated_output && (
                         <span className="text-zinc-800 font-medium font-mono text-[11px]">
-                          {batch.estimated_output || ""}
-                          {batch.estimated_output && batch.turn3_date ? " · " : ""}
-                          {batch.turn3_date
-                            ? `${trPair(lang, "Xong", "ສຳເລັດ")} ${formatShortDate(batch.turn3_date).slice(0, 5)}`
-                            : ""}
+                          {batch.estimated_output}
                         </span>
                       )}
                     </div>

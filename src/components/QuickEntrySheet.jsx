@@ -818,7 +818,7 @@ export default function QuickEntrySheet({
                   disabled={saving}
                   onClick={() =>
                     commitPatch({
-                      turn3_date: today,
+                      turn3_date: null,
                       status: 'completed',
                       notes: completeNotes,
                     })
@@ -827,40 +827,16 @@ export default function QuickEntrySheet({
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    {trPair(lang, 'Hoàn thành hôm nay', 'ສຳເລັດມື້ນີ້')} ({formatShortDate(today)})
+                    {trPair(lang, 'Xác nhận hoàn thành mẻ ủ', 'ຢືນຢັນສຳເລັດກອງຝຸ່ນ')}
                   </span>
                 </button>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() =>
-                      commitPatch({
-                        turn3_date: yesterday,
-                        status: 'completed',
-                        notes: completeNotes,
-                      })
-                    }
-                    className="h-11 rounded-xl bg-zinc-100 active:bg-zinc-200 text-zinc-800 text-xs font-medium cursor-pointer"
-                  >
-                    {trPair(lang, 'Hôm qua', 'ມື້ວານ')} ({formatShortDate(yesterday).slice(0, 5)})
-                  </button>
-                  <PinDatePicker
-                    value={customDate}
-                    onChange={(iso) =>
-                      iso &&
-                      commitPatch({
-                        turn3_date: iso,
-                        status: 'completed',
-                        notes: completeNotes,
-                      })
-                    }
-                    lang={lang}
-                    placeholder={trPair(lang, 'Ngày khác', 'ວັນທີອື່ນ')}
-                    allowClear={false}
-                  />
-                </div>
+                <p className="text-[11px] text-center text-zinc-400">
+                  {trPair(
+                    lang,
+                    'Cột Đảo lần 3 trên biểu mẫu F1 được giữ nguyên và để trống',
+                    'ຖັນຄົນເທື່ອ 3 ໃນແບບຟອມ F1 ຈະປະຫວ່າງໄວ້'
+                  )}
+                </p>
               </div>
             </div>
           )}

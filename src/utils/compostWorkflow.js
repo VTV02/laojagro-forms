@@ -145,6 +145,18 @@ export function analyzeBatch(batch) {
   const t1Count = t1.filter(isFilled).length;
   const t2Count = t2.filter(isFilled).length;
 
+  // Completed batch (closed directly after Turn 2 without Turn 3)
+  if (batch.status === 'completed') {
+    return {
+      latestTemp,
+      stageIndex: 3,
+      phaseVi: 'Hoàn tất',
+      phaseLo: 'ສຳເລັດ',
+      nextField: null,
+      altTurnAction: null,
+    };
+  }
+
   // Stage 0: Initial composting (before Turn 1)
   if (!isFilled(batch.turn1_date)) {
     const nextDay = findNextDayNum(t0);
@@ -203,42 +215,31 @@ export function analyzeBatch(batch) {
     };
   }
 
-  // Stage 2: After Turn 2 (measure post-turn-2 temps, then Complete batch directly — no Turn 3)
-  if (!isFilled(batch.turn3_date)) {
-    const nextDay = findNextDayNum(t2);
-    return {
-      latestTemp,
-      stageIndex: 2,
-      phaseVi: t2Count > 0 ? `Sau đảo 2 · ${t2Count} ngày` : 'Đã đảo lần 2',
-      phaseLo: t2Count > 0 ? `ຫຼັງຄົນ 2 · ${t2Count} ມື້` : 'ຄົນເທື່ອ 2 ແລ້ວ',
-      nextField: {
-        key: `t2_d${nextDay}`,
-        phaseIdx: 2,
-        dayNum: nextDay,
-        type: 'temp',
-        labelVi: `Sau đảo lần 2 — Ngày ${nextDay}`,
-        labelLo: `ຫຼັງຄົນເທື່ອ 2 — ມື້ທີ ${nextDay}`,
-        shortVi: `Nhiệt độ N${nextDay}`,
-        shortLo: `ອຸນຫະພູມ ມ${nextDay}`,
-      },
-      altTurnAction: {
-        key: 'turn3_date',
-        type: 'complete_batch',
-        labelVi: 'Hoàn thành mẻ ủ',
-        labelLo: 'ສຳເລັດກອງຝຸ່ນ',
-        shortVi: 'Hoàn thành',
-        shortLo: 'ສຳເລັດ',
-      },
-    };
-  }
-
+  // Stage 2: After Turn 2 (measure post-turn-2 temps, then Complete batch directly — Turn 3 stays blank in template)
+  const nextDay = findNextDayNum(t2);
   return {
     latestTemp,
-    stageIndex: 3,
-    phaseVi: 'Hoàn tất',
-    phaseLo: 'ສຳເລັດ',
-    nextField: null,
-    altTurnAction: null,
+    stageIndex: 2,
+    phaseVi: t2Count > 0 ? `Sau đảo 2 · ${t2Count} ngày` : 'Đã đảo lần 2',
+    phaseLo: t2Count > 0 ? `ຫຼັງຄົນ 2 · ${t2Count} ມື້` : 'ຄົນເທື່ອ 2 ແລ້ວ',
+    nextField: {
+      key: `t2_d${nextDay}`,
+      phaseIdx: 2,
+      dayNum: nextDay,
+      type: 'temp',
+      labelVi: `Sau đảo lần 2 — Ngày ${nextDay}`,
+      labelLo: `ຫຼັງຄົນເທື່ອ 2 — ມື້ທີ ${nextDay}`,
+      shortVi: `Nhiệt độ N${nextDay}`,
+      shortLo: `ອຸນຫະພູມ ມ${nextDay}`,
+    },
+    altTurnAction: {
+      key: 'status',
+      type: 'complete_batch',
+      labelVi: 'Hoàn thành mẻ ủ',
+      labelLo: 'ສຳເລັດກອງຝຸ່ນ',
+      shortVi: 'Hoàn thành',
+      shortLo: 'ສຳເລັດ',
+    },
   };
 }
 
@@ -259,7 +260,7 @@ export function isFieldLockedForUser(existingBatch, fieldKey, canEditLocked) {
     const dayIdx = Number(tempMatch[2]) - 1;
     if (phaseIdx === 0 && isFilled(existingBatch.turn1_date)) return true;
     if (phaseIdx === 1 && isFilled(existingBatch.turn2_date)) return true;
-    if (phaseIdx === 2 && isFilled(existingBatch.turn3_date)) return true;
+    if (phaseIdx === 2 && (existingBatch.status === 'completed' || isFilled(existingBatch.turn3_date))) return true;
     const existingTemps = getPhaseTemps(existingBatch, phaseIdx);
     return isFilled(existingTemps[dayIdx]);
   }

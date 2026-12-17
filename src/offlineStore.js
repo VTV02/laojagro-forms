@@ -179,7 +179,7 @@ export async function upsertBatchWithOfflineSupport(batchInput) {
   const { user } = getAuthSession();
   const startDate = batchInput.start_date || new Date().toISOString().slice(0, 10);
   const year = Number(batchInput.year) || Number(startDate.slice(0, 4)) || new Date().getFullYear();
-  const status = batchInput.turn3_date ? 'completed' : 'active';
+  const status = batchInput.status === 'completed' ? 'completed' : 'active';
 
   const record = {
     ...batchInput,

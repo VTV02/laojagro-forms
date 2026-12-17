@@ -232,6 +232,17 @@ function computeFieldMeta(existingHydrated, nextNormalized, actorUser, savedPhot
     }
   }
 
+  // Track completion actor/time cleanly without filling Turn 3 column
+  const wasCompleted = existingHydrated?.status === 'completed';
+  const isCompleted = nextNormalized?.status === 'completed';
+  if (isCompleted && !wasCompleted) {
+    nextMeta.completed = { by: actorName, username: actorUsername, at: nowIso };
+    changedKeys.push('status');
+  } else if (!isCompleted && wasCompleted) {
+    delete nextMeta.completed;
+    changedKeys.push('status');
+  }
+
   return { field_meta: nextMeta, changedKeys };
 }
 
@@ -256,9 +267,7 @@ function extractPhaseArray(body, existingArr, prefix) {
 
 function inferStatus(b) {
   if (b.status === 'archived') return 'archived';
-  if (b.turn3_date && String(b.turn3_date).trim() !== '') {
-    return 'completed';
-  }
+  if (b.status === 'completed') return 'completed';
   return 'active';
 }
 
@@ -269,7 +278,6 @@ const LOCKABLE_SCALAR_FIELDS = [
   'turn1_date',
   'white_mold',
   'turn2_date',
-  'turn3_date',
   'estimated_output',
 ];
 
@@ -303,10 +311,15 @@ function enforceWorkerLock(existingHydrated, normalized, role) {
     }
   }
 
+  if (existingHydrated.status === 'completed' && safe.status !== 'completed') {
+    violated.push('status');
+    safe.status = 'completed';
+  }
+
   const phaseConfigs = [
     { arrKey: 't0_temps', phaseLocked: hasStoredVal(existingHydrated.turn1_date) },
     { arrKey: 't1_temps', phaseLocked: hasStoredVal(existingHydrated.turn2_date) },
-    { arrKey: 't2_temps', phaseLocked: hasStoredVal(existingHydrated.turn3_date) },
+    { arrKey: 't2_temps', phaseLocked: existingHydrated.status === 'completed' || hasStoredVal(existingHydrated.turn3_date) },
   ];
 
   for (const { arrKey, phaseLocked } of phaseConfigs) {
@@ -386,7 +399,7 @@ async function normalizeBatchInput(body, existingHydrated = null) {
     t2_d3: t2_temps[2] ?? null,
     t2_d4: t2_temps[3] ?? null,
     t2_d5: t2_temps[4] ?? null,
-    turn3_date: body.turn3_date !== undefined ? toNullableDate(body.turn3_date) : (existing.turn3_date ?? null),
+    turn3_date: null,
     estimated_output: formatFreshWeightInput(body.estimated_output ?? existing.estimated_output ?? ''),
     notes: String(body.notes ?? existing.notes ?? '').trim(),
     status: body.status ?? existing.status ?? 'active',
