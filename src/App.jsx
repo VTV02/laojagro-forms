@@ -577,6 +577,7 @@ export default function App() {
         open={usersOpen}
         lang={lang}
         departments={workspace.departments || []}
+        forms={workspace.forms || []}
         onClose={() => setUsersOpen(false)}
       />
 

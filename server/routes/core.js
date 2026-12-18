@@ -15,7 +15,14 @@ import {
   verifyPassword,
   signToken,
 } from '../db.js';
-import { enrichUser, canAccessDept, requireAuth, requireAdmin } from '../middleware/auth.js';
+import {
+  enrichUser,
+  canUserAccessForm,
+  getFormAccessDeniedMessage,
+  parseAllowedFormIds,
+  requireAuth,
+  requireAdmin,
+} from '../middleware/auth.js';
 import { getModuleRecordCount } from '../modules/registry.js';
 import {
   deleteDynamicFormAssets,
@@ -78,20 +85,25 @@ router.get(
     await ensureWellMonitorTables();
     const isAdmin = req.user.role === 'admin';
     const isGlobal = isAdmin || !req.user.department_id;
-    const departments = isGlobal
-      ? await dbAll('SELECT * FROM departments WHERE active = 1 ORDER BY sort_order ASC, created_at ASC')
-      : await dbAll('SELECT * FROM departments WHERE id = ? AND active = 1', [req.user.department_id]);
 
-    const forms = isAdmin
-      ? await dbAll('SELECT * FROM form_definitions ORDER BY is_pinned DESC, created_at ASC')
-      : isGlobal
-      ? await dbAll(
-          'SELECT * FROM form_definitions WHERE COALESCE(is_visible, 1) = 1 ORDER BY is_pinned DESC, created_at ASC'
-        )
-      : await dbAll(
-          'SELECT * FROM form_definitions WHERE department_id = ? AND COALESCE(is_visible, 1) = 1 ORDER BY is_pinned DESC, created_at ASC',
-          [req.user.department_id]
-        );
+    const allForms = await dbAll('SELECT * FROM form_definitions ORDER BY is_pinned DESC, created_at ASC');
+    const forms = allForms.filter((f) => canUserAccessForm(req.user, f));
+
+    let departments;
+    if (isGlobal) {
+      departments = await dbAll(
+        'SELECT * FROM departments WHERE active = 1 ORDER BY sort_order ASC, created_at ASC'
+      );
+    } else {
+      const deptIdSet = new Set([req.user.department_id, ...forms.map((f) => f.department_id)].filter(Boolean));
+      const placeholders = [...deptIdSet].map(() => '?').join(',');
+      departments = placeholders
+        ? await dbAll(
+            `SELECT * FROM departments WHERE active = 1 AND id IN (${placeholders}) ORDER BY sort_order ASC, created_at ASC`,
+            [...deptIdSet]
+          )
+        : [];
+    }
 
     const templateMap = await getTemplateSummaryMap().catch(() => new Map());
     const enrichedForms = await Promise.all(
@@ -251,8 +263,19 @@ router.delete(
         error: `Không thể xóa biểu mẫu hệ thống mặc định ${existing.form_code}`,
       });
     }
+    await ensureWellMonitorTables();
     await deleteDynamicFormAssets(existing.id);
     await dbRun('DELETE FROM form_definitions WHERE id = ?', [existing.id]);
+
+    // Clean deleted form ID from any user's explicit `allowed_form_ids` list
+    const scopedUsers = await dbAll('SELECT id, allowed_form_ids FROM users WHERE allowed_form_ids IS NOT NULL');
+    for (const u of scopedUsers) {
+      const ids = parseAllowedFormIds(u.allowed_form_ids);
+      if (Array.isArray(ids) && ids.includes(existing.id)) {
+        const nextIds = ids.filter((fid) => fid !== existing.id);
+        await dbRun('UPDATE users SET allowed_form_ids = ? WHERE id = ?', [JSON.stringify(nextIds), u.id]);
+      }
+    }
     await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
       existing.id,
       'delete_form',
@@ -270,9 +293,8 @@ router.put(
     await ensureWellMonitorTables();
     const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
     if (!form) return res.status(404).json({ error: 'Form not found' });
-    if (!canAccessDept(req.user, form.department_id)) return res.status(403).json({ error: 'Forbidden' });
-    if (req.user.role !== 'admin' && Number(form.is_visible ?? 1) === 0) {
-      return res.status(403).json({ error: 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin)' });
+    if (!canUserAccessForm(req.user, form)) {
+      return res.status(403).json({ error: getFormAccessDeniedMessage(req.user, form) });
     }
     const nextPin = form.is_pinned ? 0 : 1;
     await dbRun('UPDATE form_definitions SET is_pinned = ? WHERE id = ?', [nextPin, form.id]);
@@ -311,12 +333,72 @@ router.put(
   })
 );
 
+// --- ADMIN: ASSIGN / REVOKE A USER'S ACCESS TO A SPECIFIC FORM/TEMPLATE ---
+router.put(
+  '/forms/:id/access',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await ensureWellMonitorTables();
+    const form = await dbGet('SELECT * FROM form_definitions WHERE id = ?', [req.params.id]);
+    if (!form) {
+      return res.status(404).json({ error: 'Không tìm thấy biểu mẫu / ບໍ່ພົບແບບຟອມ' });
+    }
+    const userId = String(req.body?.user_id || '').trim();
+    if (!userId) {
+      return res.status(400).json({ error: 'Thiếu user_id' });
+    }
+    const targetRow = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!targetRow) {
+      return res.status(404).json({ error: 'Không tìm thấy tài khoản' });
+    }
+    if (targetRow.role === 'admin') {
+      return res.status(400).json({ error: 'Tài khoản Admin luôn có toàn quyền mọi biểu mẫu' });
+    }
+
+    const resetToDefault = Boolean(req.body?.reset_to_default);
+    let nextJson = null;
+
+    if (!resetToDefault) {
+      const targetUser = await enrichUser(targetRow);
+      const allForms = await dbAll('SELECT * FROM form_definitions');
+      const currentSet = Array.isArray(targetUser.allowed_form_ids)
+        ? new Set(targetUser.allowed_form_ids)
+        : new Set(allForms.filter((f) => canUserAccessForm(targetUser, f)).map((f) => f.id));
+
+      const allowed = Boolean(req.body?.allowed);
+      if (allowed) currentSet.add(form.id);
+      else currentSet.delete(form.id);
+
+      nextJson = JSON.stringify([...currentSet]);
+    }
+
+    await dbRun('UPDATE users SET allowed_form_ids = ? WHERE id = ?', [nextJson, targetRow.id]);
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      targetRow.id,
+      'update_user_form_access',
+      req.user.username,
+      JSON.stringify({
+        target_username: targetRow.username,
+        form_id: form.id,
+        form_code: form.form_code,
+        reset_to_default: resetToDefault,
+        allowed: resetToDefault ? null : Boolean(req.body?.allowed),
+      }),
+    ]);
+
+    const updated = await dbGet('SELECT * FROM users WHERE id = ?', [targetRow.id]);
+    res.json({ ok: true, user: await enrichUser(updated) });
+  })
+);
+
 // --- ADMIN USER MANAGEMENT ---
 router.get(
   '/users',
   requireAuth,
   requireAdmin,
   asyncHandler(async (_req, res) => {
+    await ensureWellMonitorTables();
     const rows = await dbAll('SELECT * FROM users ORDER BY created_at ASC');
     const users = await Promise.all(rows.map(enrichUser));
     res.json({ users });
@@ -328,6 +410,7 @@ router.post(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
+    await ensureWellMonitorTables();
     const {
       username,
       password,
@@ -335,6 +418,7 @@ router.post(
       role = 'worker',
       department_id = 'dept-tc',
       preferred_lang = 'both',
+      allowed_form_ids = null,
     } = req.body || {};
     if (!username || !password || !full_name) {
       return res.status(400).json({ error: 'Thiếu thông tin bắt buộc / ຂໍ້ມູນບໍ່ຄົບຖ້ວນ' });
@@ -345,9 +429,14 @@ router.post(
     }
     const id = crypto.randomUUID();
     const finalDept = role === 'admin' && !department_id ? null : department_id || null;
+    const allowedIdsJson =
+      role === 'admin' || allowed_form_ids === null || allowed_form_ids === undefined
+        ? null
+        : JSON.stringify(parseAllowedFormIds(allowed_form_ids) || []);
+
     await dbRun(
-      'INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [id, cleanUser, hashPassword(String(password)), String(full_name).trim(), role, finalDept, preferred_lang]
+      'INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang, allowed_form_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, cleanUser, hashPassword(String(password)), String(full_name).trim(), role, finalDept, preferred_lang, allowedIdsJson]
     );
     const created = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
     res.status(201).json({ user: await enrichUser(created) });
@@ -359,6 +448,7 @@ router.put(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
+    await ensureWellMonitorTables();
     const { id } = req.params;
     const target = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
     if (!target) return res.status(404).json({ error: 'User not found' });
@@ -388,14 +478,32 @@ router.put(
           : 0
         : target.active;
 
+    let allowedIdsJson = target.allowed_form_ids ?? null;
+    if (isRootAdmin || role === 'admin') {
+      allowedIdsJson = null;
+    } else if (req.body.allowed_form_ids !== undefined) {
+      allowedIdsJson =
+        req.body.allowed_form_ids === null
+          ? null
+          : JSON.stringify(parseAllowedFormIds(req.body.allowed_form_ids) || []);
+    }
+
     await dbRun(
-      'UPDATE users SET full_name = ?, role = ?, department_id = ?, preferred_lang = ?, active = ? WHERE id = ?',
-      [fullName, role, deptId, lang, active, id]
+      'UPDATE users SET full_name = ?, role = ?, department_id = ?, preferred_lang = ?, allowed_form_ids = ?, active = ? WHERE id = ?',
+      [fullName, role, deptId, lang, allowedIdsJson, active, id]
     );
     if (req.body.password && String(req.body.password).trim() !== '') {
       await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [
         hashPassword(String(req.body.password).trim()),
         id,
+      ]);
+    }
+    if (req.body.allowed_form_ids !== undefined && allowedIdsJson !== (target.allowed_form_ids ?? null)) {
+      await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+        id,
+        'update_user_form_access',
+        req.user.username,
+        JSON.stringify({ target_username: target.username, allowed_form_ids: parseAllowedFormIds(allowedIdsJson) }),
       ]);
     }
     const updated = await dbGet('SELECT * FROM users WHERE id = ?', [id]);

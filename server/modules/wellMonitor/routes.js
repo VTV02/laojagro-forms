@@ -7,7 +7,12 @@ import {
   ensureWellMonitorTables,
   getRuntimeBinding,
 } from '../../db.js';
-import { canAccessDept, getFormAccessInfo, isFormVisibleToUser, requireAuth } from '../../middleware/auth.js';
+import {
+  canUserAccessForm,
+  getFormAccessDeniedMessage,
+  getFormAccessInfo,
+  requireAuth,
+} from '../../middleware/auth.js';
 import { generateWellMonitorExcel } from '../../wellExcelExporter.js';
 import {
   DEFAULT_WELL_COUNT,
@@ -28,12 +33,9 @@ async function checkWellAccess(req, res, next) {
   try {
     await ensureWellMonitorTables();
     const formInfo = await getFormAccessInfo(MODULE_KEY, 'dept-tc');
-    if (!canAccessDept(req.user, formInfo.department_id)) {
-      return res.status(403).json({ error: 'Bạn không thuộc phân quyền Ban Kỹ Thuật (TC)' });
-    }
-    if (!isFormVisibleToUser(req.user, formInfo)) {
+    if (!canUserAccessForm(req.user, formInfo)) {
       return res.status(403).json({
-        error: 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin) / ແບບຟອມຢູ່ໃນໂໝດທົດສອບ (ສະເພາະແອັດມິນ)',
+        error: getFormAccessDeniedMessage(req.user, formInfo),
       });
     }
     next();

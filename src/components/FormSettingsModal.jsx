@@ -1,13 +1,35 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Eye, EyeOff, SlidersHorizontal, Loader2 } from 'lucide-react';
+import {
+  X,
+  Eye,
+  EyeOff,
+  SlidersHorizontal,
+  Loader2,
+  ChevronDown,
+  Users,
+  Check,
+  RotateCcw,
+} from 'lucide-react';
 import { trPair } from '../i18n';
 import { apiFetch } from '../offlineStore';
 import { hasFormModule } from '../modules/registry';
 
+function userCanSeeForm(u, form) {
+  if (!u || !form) return false;
+  if (u.role === 'admin') return true;
+  if (Array.isArray(u.allowed_form_ids)) {
+    return u.allowed_form_ids.includes(form.id);
+  }
+  const deptOk = !u.department_id || u.department_id === form.department_id;
+  return deptOk && Number(form.is_visible ?? 1) !== 0;
+}
+
 /**
- * Admin-only Pin UI Settings Modal to control which forms/templates are published
- * to Managers & Workers vs kept in Admin-only staging/test mode.
+ * Admin-only Pin UI Settings Modal:
+ * 1. Global toggle per template (Publish to department vs Admin-only staging/test)
+ * 2. Expandable per-account permission matrix for each template (grant specific testers
+ *    or restrict individual workers to specific templates)
  */
 export default function FormSettingsModal({
   open,
@@ -19,6 +41,33 @@ export default function FormSettingsModal({
   showToast,
 }) {
   const [busyId, setBusyId] = useState('');
+  const [busyUserKey, setBusyUserKey] = useState('');
+  const [expandedFormId, setExpandedFormId] = useState('');
+  const [users, setUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoadingUsers(true);
+    apiFetch('/api/users')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled) setUsers(data.users || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingUsers(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const nonAdminUsers = useMemo(
+    () => users.filter((u) => u.role !== 'admin'),
+    [users]
+  );
 
   if (!open) return null;
 
@@ -44,7 +93,7 @@ export default function FormSettingsModal({
             )
           : trPair(
               lang,
-              `Đã ẩn ${form.form_code} (chỉ Admin thấy để test)`,
+              `Đã chuyển ${form.form_code} sang chế độ chỉ Admin / chỉ định`,
               `ເຊື່ອງ ${form.form_code} (ສະເພາະແອັດມິນ)`
             )
       );
@@ -55,6 +104,56 @@ export default function FormSettingsModal({
     }
   }
 
+  async function handleToggleUserAccess(form, targetUser, nextAllowed) {
+    const key = `${form.id}:${targetUser.id}`;
+    setBusyUserKey(key);
+    try {
+      const res = await apiFetch(`/api/forms/${encodeURIComponent(form.id)}/access`, {
+        method: 'PUT',
+        body: JSON.stringify({ user_id: targetUser.id, allowed: nextAllowed }),
+      });
+      const data = await res.json();
+      if (data.user) {
+        setUsers((prev) => prev.map((u) => (u.id === data.user.id ? data.user : u)));
+      }
+      showToast?.(
+        nextAllowed
+          ? trPair(lang, `Đã cấp quyền ${form.form_code} cho ${targetUser.full_name}`, `ມອບສິດ ${form.form_code} ໃຫ້ ${targetUser.full_name}`)
+          : trPair(lang, `Đã ẩn ${form.form_code} với ${targetUser.full_name}`, `ປິດສິດ ${form.form_code} ຂອງ ${targetUser.full_name}`)
+      );
+    } catch (err) {
+      showToast?.(err.message || 'Không thể cập nhật quyền tài khoản');
+    } finally {
+      setBusyUserKey('');
+    }
+  }
+
+  async function handleResetUserDefault(form, targetUser) {
+    const key = `${form.id}:${targetUser.id}`;
+    setBusyUserKey(key);
+    try {
+      const res = await apiFetch(`/api/forms/${encodeURIComponent(form.id)}/access`, {
+        method: 'PUT',
+        body: JSON.stringify({ user_id: targetUser.id, reset_to_default: true }),
+      });
+      const data = await res.json();
+      if (data.user) {
+        setUsers((prev) => prev.map((u) => (u.id === data.user.id ? data.user : u)));
+      }
+      showToast?.(
+        trPair(
+          lang,
+          `Đã đưa ${targetUser.full_name} về mặc định theo phòng ban`,
+          `ຕັ້ງຄ່າ ${targetUser.full_name} ກັບຄືນຕາມພະແນກ`
+        )
+      );
+    } catch (err) {
+      showToast?.(err.message || 'Không thể đặt lại quyền');
+    } finally {
+      setBusyUserKey('');
+    }
+  }
+
   return createPortal(
     <div
       onClick={onClose}
@@ -62,7 +161,7 @@ export default function FormSettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-[26px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl flex flex-col max-h-[88vh] overflow-hidden animate-pin-sheet sm:animate-pin-in"
+        className="w-full sm:max-w-xl bg-white rounded-t-[26px] sm:rounded-[24px] border border-zinc-200/90 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-pin-sheet sm:animate-pin-in"
       >
         {/* Mobile drag handle */}
         <div className="pt-2.5 pb-1 flex justify-center sm:hidden shrink-0">
@@ -77,13 +176,13 @@ export default function FormSettingsModal({
               <span>{trPair(lang, 'Cài đặt quản trị viên', 'ຕັ້ງຄ່າຜູ້ບໍລິຫານ')}</span>
             </div>
             <h3 className="text-base font-semibold text-zinc-950 mt-0.5">
-              {trPair(lang, 'Hiển thị biểu mẫu & chế độ thử nghiệm', 'ການສະແດງແບບຟອມ & ໂໝດທົດສອບ')}
+              {trPair(lang, 'Hiển thị biểu mẫu & Phân quyền tài khoản', 'ການສະແດງແບບຟອມ & ສິດບັນຊີ')}
             </h3>
             <p className="text-xs text-zinc-500 mt-1">
               {trPair(
                 lang,
-                'Bật để Quản lý & Nhân viên nhìn thấy và sử dụng. Tắt để chỉ Admin thấy trong giai đoạn test.',
-                'ເປີດເພື່ອໃຫ້ພະນັກງານເຫັນ ແລະ ໃຊ້ງານ. ປິດເພື່ອໃຫ້ເຫັນສະເພາະແອັດມິນ.'
+                'Gạt bật/tắt cho cả phòng ban, hoặc mở "Phân quyền tài khoản" để chỉ định từng người được xem và làm việc.',
+                'ເປີດ/ປິດໃຫ້ທັງພະແນກ ຫຼື ກຳນົດສະເພາະແຕ່ລະບັນຊີທີ່ສາມາດເຫັນ ແລະ ໃຊ້ງານ.'
               )}
             </p>
           </div>
@@ -99,16 +198,16 @@ export default function FormSettingsModal({
         {/* Compact Status Line */}
         <div className="px-5 py-2.5 bg-zinc-50/80 border-b border-zinc-100 flex items-center justify-between text-xs text-zinc-500 shrink-0">
           <span>
-            {trPair(lang, 'Đang mở cho nhân viên', 'ກຳລັງເປີດໃຊ້ງານ')}:{' '}
+            {trPair(lang, 'Đang mở phòng ban', 'ເປີດໃຫ້ພະແນກ')}:{' '}
             <strong className="font-mono text-zinc-900">{visibleCount}</strong>
           </span>
           <span>
-            {trPair(lang, 'Chỉ Admin (Test)', 'ສະເພາະແອັດມິນ')}:{' '}
+            {trPair(lang, 'Chỉ Admin / Chỉ định', 'ສະເພາະແອັດມິນ / ກຳນົດ')}:{' '}
             <strong className="font-mono text-zinc-900">{hiddenCount}</strong>
           </span>
         </div>
 
-        {/* Forms Toggle List */}
+        {/* Forms List */}
         <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 px-5">
           {forms.length === 0 ? (
             <div className="py-10 text-center text-xs text-zinc-400">
@@ -120,74 +219,211 @@ export default function FormSettingsModal({
               const isVisible = Number(form.is_visible ?? 1) === 1;
               const isBusy = busyId === form.id;
               const isReady = hasFormModule(form.module_key);
+              const isExpanded = expandedFormId === form.id;
+
+              const activeNonAdmins = nonAdminUsers.filter((u) => u.active);
+              const allowedUsersCount = activeNonAdmins.filter((u) => userCanSeeForm(u, form)).length;
+              const explicitExtraCount = activeNonAdmins.filter(
+                (u) => Array.isArray(u.allowed_form_ids) && u.allowed_form_ids.includes(form.id)
+              ).length;
+
+              // Sort users: same department first, then other departments
+              const sortedUsers = [...nonAdminUsers].sort((a, b) => {
+                const aSame = a.department_id === form.department_id ? 0 : 1;
+                const bSame = b.department_id === form.department_id ? 0 : 1;
+                if (aSame !== bSame) return aSame - bSame;
+                return String(a.full_name || '').localeCompare(String(b.full_name || ''));
+              });
 
               return (
-                <div
-                  key={form.id}
-                  className="py-3.5 flex items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {dept && (
-                        <span className="font-mono text-[10.5px] font-medium text-zinc-400">
-                          {dept.code}
+                <div key={form.id} className="py-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {dept && (
+                          <span className="font-mono text-[10.5px] font-medium text-zinc-400">
+                            {dept.code}
+                          </span>
+                        )}
+                        <span className="font-mono text-xs font-semibold text-zinc-900">
+                          {form.form_code}
                         </span>
-                      )}
-                      <span className="font-mono text-xs font-semibold text-zinc-900">
-                        {form.form_code}
+                        {!isReady && (
+                          <span className="text-[10.5px] text-amber-700 font-medium">
+                            · {trPair(lang, 'Chưa gắn mẫu', 'ຍັງບໍ່ມີຟາຍ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm font-medium text-zinc-900 truncate mt-0.5">
+                        {trPair(lang, form.title_vi, form.title_lo)}
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
+                        <span className="inline-flex items-center gap-1 text-zinc-500">
+                          {isVisible ? (
+                            <>
+                              <Eye className="w-3 h-3 text-emerald-600 shrink-0" />
+                              <span>{trPair(lang, 'Mở phòng ban', 'ເປີດໃຫ້ພະແນກ')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="w-3 h-3 text-zinc-400 shrink-0" />
+                              <span>
+                                {explicitExtraCount > 0
+                                  ? trPair(
+                                      lang,
+                                      `Chỉ Admin + ${explicitExtraCount} tài khoản`,
+                                      `ແອັດມິນ + ${explicitExtraCount} ບັນຊີ`
+                                    )
+                                  : trPair(lang, 'Chỉ Admin (Test)', 'ສະເພາະແອັດມິນ')}
+                              </span>
+                            </>
+                          )}
+                        </span>
+
+                        <span className="text-zinc-300">·</span>
+
+                        <button
+                          type="button"
+                          onClick={() => setExpandedFormId(isExpanded ? '' : form.id)}
+                          className="inline-flex items-center gap-1 text-zinc-700 hover:text-zinc-950 font-medium cursor-pointer transition"
+                        >
+                          <Users className="w-3 h-3 text-zinc-400" />
+                          <span>
+                            {trPair(lang, 'Phân quyền tài khoản', 'ສິດບັນຊີ')}
+                            {!loadingUsers ? ` (${allowedUsersCount}/${activeNonAdmins.length})` : ''}
+                          </span>
+                          <ChevronDown
+                            className={`w-3 h-3 text-zinc-400 transition-transform ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Global Department Visibility Switch */}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isVisible}
+                      disabled={isBusy}
+                      onClick={() => handleToggleVisibility(form)}
+                      className={`mt-1 relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
+                        isVisible ? 'bg-zinc-900' : 'bg-zinc-200'
+                      }`}
+                      title={
+                        isVisible
+                          ? trPair(lang, 'Tắt hiển thị chung phòng ban', 'ປິດການສະແດງທົ່ວພະແນກ')
+                          : trPair(lang, 'Bật hiển thị cho cả phòng ban', 'ເປີດສະແດງໃຫ້ທັງພະແນກ')
+                      }
+                    >
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                          isVisible ? 'translate-x-5.5' : 'translate-x-0.5'
+                        }`}
+                      >
+                        {isBusy && <Loader2 className="w-3 h-3 animate-spin text-zinc-500" />}
                       </span>
-                      {!isReady && (
-                        <span className="text-[10.5px] text-amber-700 font-medium">
-                          · {trPair(lang, 'Chưa gắn mẫu', 'ຍັງບໍ່ມີຟາຍ')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-sm font-medium text-zinc-900 truncate mt-0.5">
-                      {trPair(lang, form.title_vi, form.title_lo)}
-                    </div>
-                    <div className="mt-0.5 inline-flex items-center gap-1.5 text-[11px]">
-                      {isVisible ? (
-                        <>
-                          <Eye className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span className="text-zinc-500">
-                            {trPair(lang, 'Đang hiển thị cho phòng ban', 'ສະແດງໃຫ້ພະແນກເຫັນ')}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff className="w-3 h-3 text-zinc-400 shrink-0" />
-                          <span className="text-zinc-500 font-medium">
-                            {trPair(lang, 'Đang ẩn · Chỉ Admin thấy (Test)', 'ເຊື່ອງໄວ້ · ສະເພາະແອັດມິນ')}
-                          </span>
-                        </>
-                      )}
-                    </div>
+                    </button>
                   </div>
 
-                  {/* Monochrome Pin UI Toggle Switch */}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isVisible}
-                    disabled={isBusy}
-                    onClick={() => handleToggleVisibility(form)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
-                      isVisible ? 'bg-zinc-900' : 'bg-zinc-200'
-                    }`}
-                    title={
-                      isVisible
-                        ? trPair(lang, 'Nhấn để ẩn (chỉ Admin)', 'ກົດເພື່ອເຊື່ອງ')
-                        : trPair(lang, 'Nhấn để bật hiển thị', 'ກົດເພື່ອເປີດສະແດງ')
-                    }
-                  >
-                    <span
-                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-xs transition-transform duration-200 ${
-                        isVisible ? 'translate-x-5.5' : 'translate-x-0.5'
-                      }`}
-                    >
-                      {isBusy && <Loader2 className="w-3 h-3 animate-spin text-zinc-500" />}
-                    </span>
-                  </button>
+                  {/* Expandable Per-User Access Assignment Drawer */}
+                  {isExpanded && (
+                    <div className="rounded-2xl bg-zinc-50/90 border border-zinc-200/75 p-2.5 space-y-1.5 animate-pin-in">
+                      {loadingUsers ? (
+                        <div className="py-3 text-center text-xs text-zinc-400 inline-flex items-center justify-center gap-1.5 w-full">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Đang tải danh sách tài khoản...</span>
+                        </div>
+                      ) : sortedUsers.length === 0 ? (
+                        <div className="py-3 text-center text-xs text-zinc-400">
+                          {trPair(
+                            lang,
+                            'Chưa có tài khoản nhân viên / quản lý nào.',
+                            'ຍັງບໍ່ມີບັນຊີພະນັກງານ.'
+                          )}
+                        </div>
+                      ) : (
+                        sortedUsers.map((u) => {
+                          const hasAccess = userCanSeeForm(u, form);
+                          const isCustom = Array.isArray(u.allowed_form_ids);
+                          const uKey = `${form.id}:${u.id}`;
+                          const uBusy = busyUserKey === uKey;
+
+                          return (
+                            <div
+                              key={u.id}
+                              className={`px-2.5 py-2 rounded-xl bg-white border border-zinc-200/70 flex items-center justify-between gap-2.5 ${
+                                !u.active ? 'opacity-50' : ''
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-medium text-zinc-900 truncate">
+                                    {u.full_name}
+                                  </span>
+                                  <span className="font-mono text-[10.5px] text-zinc-400">
+                                    @{u.username}
+                                  </span>
+                                </div>
+                                <div className="text-[10.5px] text-zinc-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span>
+                                    {u.department ? u.department.code : 'ALL'} · {u.role}
+                                  </span>
+                                  <span>·</span>
+                                  <span className={isCustom ? 'text-zinc-700 font-medium' : ''}>
+                                    {isCustom
+                                      ? trPair(lang, 'Chỉ định riêng', 'ກຳນົດເອງ')
+                                      : trPair(lang, 'Theo phòng ban', 'ຕາມພະແນກ')}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isCustom && (
+                                  <button
+                                    type="button"
+                                    disabled={uBusy}
+                                    onClick={() => handleResetUserDefault(form, u)}
+                                    title={trPair(
+                                      lang,
+                                      'Đưa tài khoản này về mặc định theo phòng ban',
+                                      'ກັບຄືນຄ່າເລີ່ມຕົ້ນຕາມພະແນກ'
+                                    )}
+                                    className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 transition cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={uBusy || !u.active}
+                                  onClick={() => handleToggleUserAccess(form, u, !hasAccess)}
+                                  className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                                    hasAccess
+                                      ? 'bg-zinc-900 text-white border-zinc-900 hover:bg-zinc-800'
+                                      : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400'
+                                  }`}
+                                >
+                                  {uBusy ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : hasAccess ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : null}
+                                  <span>
+                                    {hasAccess
+                                      ? trPair(lang, 'Được xem', 'ອະນຸຍາດ')
+                                      : trPair(lang, 'Chưa cấp', 'ບໍ່ອະນຸຍາດ')}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })

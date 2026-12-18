@@ -323,6 +323,12 @@ export async function ensureWellMonitorTables() {
     await dbRun("UPDATE form_definitions SET is_visible = 0 WHERE id = 'form-tc-well-01'");
   }
 
+  // Safe migration: add `allowed_form_ids` JSON column on users for per-user template permissions
+  // NULL = default by department (visible forms only); JSON array = explicit form IDs assigned by Admin
+  if (!(await hasColumn('users', 'allowed_form_ids'))) {
+    await dbRun('ALTER TABLE users ADD COLUMN allowed_form_ids TEXT DEFAULT NULL');
+  }
+
   // Ensure built-in Well Monitoring form definition exists in Ban Kỹ Thuật (TC) — hidden (Admin-only test) by default
   await dbRun(
     `INSERT OR IGNORE INTO form_definitions (
@@ -411,6 +417,7 @@ export async function initDb() {
       role TEXT NOT NULL DEFAULT 'worker',
       department_id TEXT,
       preferred_lang TEXT NOT NULL DEFAULT 'both',
+      allowed_form_ids TEXT DEFAULT NULL,
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -695,7 +702,7 @@ export async function exportJsonBackup() {
     dbAll('SELECT * FROM form_definitions ORDER BY created_at ASC'),
     dbAll('SELECT form_id, file_name, sheet_name, sheet_path, header_start_row, header_end_row, data_start_row, footer_start_row, schema_json, template_r2_key, updated_by, updated_at FROM form_templates'),
     dbAll('SELECT * FROM dynamic_form_records ORDER BY created_at ASC'),
-    dbAll('SELECT id, username, full_name, role, department_id, preferred_lang, active, created_at FROM users ORDER BY created_at ASC'),
+    dbAll('SELECT id, username, full_name, role, department_id, preferred_lang, allowed_form_ids, active, created_at FROM users ORDER BY created_at ASC'),
     dbAll('SELECT * FROM compost_batches ORDER BY start_date ASC, created_at ASC'),
     dbAll('SELECT * FROM well_months ORDER BY ym ASC'),
     dbAll('SELECT * FROM well_daily_logs ORDER BY log_date ASC'),
