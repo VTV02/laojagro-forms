@@ -85,6 +85,8 @@ export async function generateWellMonitorExcel(ledger) {
     dayMap.set(d.day, d);
   }
 
+  let lastOperatorKey = '';
+
   for (let dayNum = 1; dayNum <= 31; dayNum++) {
     const rowNum = 6 + dayNum;
     const d = dayMap.get(dayNum);
@@ -143,11 +145,17 @@ export async function generateWellMonitorExcel(ledger) {
     }
 
     // Column V: Nhân viên thực hiện
-    if (d.operator_name && d.operator_name.trim()) {
-      sheetXml = patchCellXml(sheetXml, `V${rowNum}`, {
-        type: 'str',
-        value: d.operator_name.trim(),
-      });
+    // Only write when operator changes (if same person across multiple days, write once)
+    const opName = d.operator_name ? d.operator_name.trim() : '';
+    if (opName) {
+      const opKey = opName.toLowerCase();
+      if (opKey !== lastOperatorKey) {
+        sheetXml = patchCellXml(sheetXml, `V${rowNum}`, {
+          type: 'str',
+          value: opName,
+        });
+        lastOperatorKey = opKey;
+      }
     }
   }
 

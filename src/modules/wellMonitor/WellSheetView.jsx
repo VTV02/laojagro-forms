@@ -28,8 +28,23 @@ export default function WellSheetView({
   const yearStr = String(ledger.year);
   const dayMap = new Map((ledger.days || []).map((d) => [d.day, d]));
 
+  // Compute deduplicated Column V display: only show operator name on the first day
+  // of each operator's run; repeat days by the same person stay blank until someone else takes over.
+  const displayedOperatorByDay = new Map();
+  let lastOpKey = '';
+  for (let dayNum = 1; dayNum <= 31; dayNum++) {
+    const d = dayMap.get(dayNum);
+    const rawOp = d?.operator_name ? String(d.operator_name).trim() : '';
+    if (!rawOp) continue;
+    const key = rawOp.toLowerCase();
+    if (key !== lastOpKey) {
+      displayedOperatorByDay.set(dayNum, shortAuthorName(rawOp, lang));
+      lastOpKey = key;
+    }
+  }
+
   function showCellTooltip(e, title, value, meta, extra = '') {
-    if (!meta?.by && !extra) return;
+    if (!meta?.by && !extra && !value) return;
     const rect = e.currentTarget.getBoundingClientRect();
     setTooltip({
       x: Math.min(Math.max(rect.left + rect.width / 2, 110), window.innerWidth - 110),
@@ -256,8 +271,24 @@ export default function WellSheetView({
                         ? formatWellNum(d.cumulative)
                         : ''}
                     </td>
-                    <td className="border border-black px-1.5 py-1.5 text-[10.5px] text-left truncate">
-                      {d?.operator_name ? shortAuthorName(d.operator_name, lang) : ''}
+                    <td
+                      onMouseEnter={(e) => {
+                        if (d?.operator_name) {
+                          showCellTooltip(
+                            e,
+                            `Ngày ${dayNum} · Nhân viên thực hiện`,
+                            shortAuthorName(d.operator_name, lang),
+                            null,
+                            displayedOperatorByDay.has(dayNum)
+                              ? ''
+                              : 'Cùng nhân viên với ngày trước (ẩn lặp)'
+                          );
+                        }
+                      }}
+                      onMouseLeave={() => setTooltip(null)}
+                      className="border border-black px-1.5 py-1.5 text-[10.5px] text-left truncate"
+                    >
+                      {displayedOperatorByDay.get(dayNum) || ''}
                     </td>
                   </tr>
                 );
