@@ -166,16 +166,28 @@ function parseLogDate(raw) {
   };
 }
 
+function dedupeOperatorNames(raw) {
+  const parts = String(raw || '')
+    .split(/[,\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set();
+  const unique = [];
+  for (const p of parts) {
+    const key = p.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(p);
+  }
+  return unique.join(', ');
+}
+
 function mergeOperatorNames(existingName, actorName) {
   const cleanActor = String(actorName || '').trim();
-  const cleanExisting = String(existingName || '').trim();
+  const cleanExisting = dedupeOperatorNames(existingName);
   if (!cleanActor) return cleanExisting;
   if (!cleanExisting) return cleanActor;
-  const parts = cleanExisting.split(/[,·/]+/).map((s) => s.trim()).filter(Boolean);
-  if (parts.some((p) => p.toLowerCase() === cleanActor.toLowerCase())) {
-    return cleanExisting;
-  }
-  return `${cleanExisting}, ${cleanActor}`;
+  return dedupeOperatorNames(`${cleanExisting}, ${cleanActor}`);
 }
 
 /**
@@ -242,7 +254,7 @@ async function buildMonthResponse(ymStr) {
       meters: safeJsonParse(r.meters_json, {}),
       resets: safeJsonParse(r.resets_json, {}),
       field_meta: safeJsonParse(r.field_meta, {}),
-      operator_name: r.operator_name || '',
+      operator_name: dedupeOperatorNames(r.operator_name || ''),
       notes: r.notes || '',
       created_by: r.created_by || '',
       updated_by: r.updated_by || '',
@@ -766,10 +778,10 @@ router.put(
       changedWells.push(k);
     }
 
-    // Operator name (Col V)
-    let operatorName = existingRow?.operator_name || '';
+    // Operator name (Col V) — deduplicate strictly by comma/newline so names with `·` or `/` never repeat
+    let operatorName = dedupeOperatorNames(existingRow?.operator_name || '');
     if (!isWorker && req.body?.operator_name !== undefined && String(req.body.operator_name).trim() !== '') {
-      operatorName = String(req.body.operator_name).trim();
+      operatorName = dedupeOperatorNames(req.body.operator_name);
     } else if (changedWells.length > 0 || !operatorName) {
       operatorName = mergeOperatorNames(operatorName, actorName);
     }

@@ -145,14 +145,27 @@ export async function generateWellMonitorExcel(ledger) {
     }
 
     // Column V: Nhân viên thực hiện
-    // Only write when operator changes (if same person across multiple days, write once)
-    const opName = d.operator_name ? d.operator_name.trim() : '';
-    if (opName) {
-      const opKey = opName.toLowerCase();
+    // 1. Deduplicate same person within the same day (e.g. saved 9 wells one-by-one)
+    // 2. If multiple DIFFERENT people contributed on the same day, put each on its own line
+    // 3. If consecutive days are done by the exact same operator(s), only write once
+    const rawParts = String(d.operator_name || '')
+      .split(/[,\r\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const seenDay = new Set();
+    const uniqueDayOps = [];
+    for (const p of rawParts) {
+      const k = p.toLowerCase();
+      if (seenDay.has(k)) continue;
+      seenDay.add(k);
+      uniqueDayOps.push(p);
+    }
+    if (uniqueDayOps.length > 0) {
+      const opKey = uniqueDayOps.map((s) => s.toLowerCase()).join('|');
       if (opKey !== lastOperatorKey) {
         sheetXml = patchCellXml(sheetXml, `V${rowNum}`, {
           type: 'str',
-          value: opName,
+          value: uniqueDayOps.join('\r\n'),
         });
         lastOperatorKey = opKey;
       }

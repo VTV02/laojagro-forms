@@ -28,17 +28,34 @@ export default function WellSheetView({
   const yearStr = String(ledger.year);
   const dayMap = new Map((ledger.days || []).map((d) => [d.day, d]));
 
-  // Compute deduplicated Column V display: only show operator name on the first day
-  // of each operator's run; repeat days by the same person stay blank until someone else takes over.
+  function formatUniqueOperators(raw) {
+    const parts = String(raw || '')
+      .split(/[,\r\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    for (const p of parts) {
+      const k = p.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(shortAuthorName(p, lang));
+    }
+    return out;
+  }
+
+  // Compute deduplicated Column V display:
+  // - Deduplicate same account within a day (even if saved 9 wells one-by-one)
+  // - Show operator name on the first day of each operator's run; repeat days by the same person stay blank
   const displayedOperatorByDay = new Map();
   let lastOpKey = '';
   for (let dayNum = 1; dayNum <= 31; dayNum++) {
     const d = dayMap.get(dayNum);
-    const rawOp = d?.operator_name ? String(d.operator_name).trim() : '';
-    if (!rawOp) continue;
-    const key = rawOp.toLowerCase();
+    const uniqueOps = formatUniqueOperators(d?.operator_name);
+    if (uniqueOps.length === 0) continue;
+    const key = uniqueOps.map((s) => s.toLowerCase()).join('|');
     if (key !== lastOpKey) {
-      displayedOperatorByDay.set(dayNum, shortAuthorName(rawOp, lang));
+      displayedOperatorByDay.set(dayNum, uniqueOps);
       lastOpKey = key;
     }
   }
@@ -273,11 +290,12 @@ export default function WellSheetView({
                     </td>
                     <td
                       onMouseEnter={(e) => {
-                        if (d?.operator_name) {
+                        const ops = formatUniqueOperators(d?.operator_name);
+                        if (ops.length > 0) {
                           showCellTooltip(
                             e,
                             `Ngày ${dayNum} · Nhân viên thực hiện`,
-                            shortAuthorName(d.operator_name, lang),
+                            ops.join('\n'),
                             null,
                             displayedOperatorByDay.has(dayNum)
                               ? ''
@@ -286,9 +304,15 @@ export default function WellSheetView({
                         }
                       }}
                       onMouseLeave={() => setTooltip(null)}
-                      className="border border-black px-1.5 py-1.5 text-[10.5px] text-left truncate"
+                      className="border border-black px-1.5 py-1.5 text-[10.5px] text-left leading-tight"
                     >
-                      {displayedOperatorByDay.get(dayNum) || ''}
+                      {displayedOperatorByDay.has(dayNum)
+                        ? displayedOperatorByDay.get(dayNum).map((name, i) => (
+                            <div key={i} className="truncate">
+                              {name}
+                            </div>
+                          ))
+                        : ''}
                     </td>
                   </tr>
                 );
@@ -410,7 +434,9 @@ export default function WellSheetView({
             className="no-print fixed z-[60] pointer-events-none px-3 py-2 rounded-xl bg-zinc-950/95 text-white text-[11px] shadow-xl border border-white/10 max-w-[230px]"
           >
             <div className="font-semibold text-zinc-200">{tooltip.title}</div>
-            {tooltip.value && <div className="font-mono font-bold text-emerald-400">{tooltip.value}</div>}
+            {tooltip.value && (
+              <div className="font-mono font-bold text-emerald-400 whitespace-pre-line">{tooltip.value}</div>
+            )}
             {tooltip.by && (
               <div className="text-zinc-300 mt-0.5">
                 {tooltip.by} {tooltip.at ? `· ${tooltip.at}` : ''}
