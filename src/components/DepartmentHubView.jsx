@@ -248,9 +248,9 @@ export default function DepartmentHubView({
                       {form.form_code}
                     </span>
                     {isAdmin && Number(form.is_visible ?? 1) === 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-900 text-white text-[10.5px] font-medium">
-                        <EyeOff className="w-3 h-3" />
-                        {trPair(lang, 'Chỉ Admin · Test', 'ສະເພາະແອັດມິນ')}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-600 border border-zinc-200/80 text-[10.5px] font-medium">
+                        <EyeOff className="w-3 h-3 text-zinc-400" />
+                        {trPair(lang, 'Phân quyền riêng', 'ກຳນົດສິດເອງ')}
                       </span>
                     )}
                   </div>

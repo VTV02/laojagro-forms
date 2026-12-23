@@ -5,7 +5,6 @@ import {
   LogOut,
   Users,
   SlidersHorizontal,
-  EyeOff,
   Smartphone,
   CheckCircle2,
   ChevronRight,
@@ -372,17 +371,6 @@ export default function App() {
                   <span className="font-mono text-[11px] text-zinc-500 shrink-0">{activeForm.form_code}</span>
                   <span className="truncate">{trPair(lang, activeForm.title_vi, activeForm.title_lo)}</span>
                 </div>
-                {isAdmin && Number(activeForm.is_visible ?? 1) === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(true)}
-                    title={trPair(lang, 'Biểu mẫu đang ẩn (chỉ Admin) — bấm để cài đặt hiển thị', 'ສະເພາະແອັດມິນ — ກົດເພື່ອຕັ້ງຄ່າ')}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900 text-white text-[10.5px] font-medium cursor-pointer shrink-0 hover:bg-zinc-800 transition"
-                  >
-                    <EyeOff className="w-3 h-3 shrink-0" />
-                    <span className="hidden md:inline">{trPair(lang, 'Chỉ Admin', 'ສະເພາະແອັດມິນ')}</span>
-                  </button>
-                )}
               </>
             )}
           </div>

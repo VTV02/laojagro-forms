@@ -65,9 +65,6 @@ export function canUserAccessForm(user, formRow) {
 }
 
 export function getFormAccessDeniedMessage(user, formRow) {
-  if (formRow && Number(formRow.is_visible ?? 1) === 0 && !Array.isArray(user?.allowed_form_ids)) {
-    return 'Biểu mẫu đang ở chế độ thử nghiệm (chỉ Admin) / ແບບຟອມຢູ່ໃນໂໝດທົດສອບ (ສະເພາະແອັດມິນ)';
-  }
   return 'Tài khoản chưa được cấp quyền truy cập biểu mẫu này / ບັນຊີຍັງບໍ່ໄດ້ຮັບສິດເຂົ້າເຖິງແບບຟອມນີ້';
 }
 

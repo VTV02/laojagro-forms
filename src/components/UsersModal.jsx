@@ -102,7 +102,7 @@ function FormAccessPicker({ forms, departments, deptId, mode, selectedIds, onCha
                         }`}
                       >
                         <EyeOff className="w-2.5 h-2.5" />
-                        Test
+                        {trPair(lang, 'Cấp riêng', 'ກຳນົດເອງ')}
                       </span>
                     )}
                   </div>

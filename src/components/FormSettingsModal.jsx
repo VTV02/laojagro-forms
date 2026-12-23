@@ -93,8 +93,8 @@ export default function FormSettingsModal({
             )
           : trPair(
               lang,
-              `Đã chuyển ${form.form_code} sang chế độ chỉ Admin / chỉ định`,
-              `ເຊື່ອງ ${form.form_code} (ສະເພາະແອັດມິນ)`
+              `Đã chuyển ${form.form_code} sang chế độ phân quyền riêng theo tài khoản`,
+              `ປ່ຽນ ${form.form_code} ເປັນການກຳນົດສິດຕາມບັນຊີ`
             )
       );
     } catch (err) {
@@ -198,11 +198,11 @@ export default function FormSettingsModal({
         {/* Compact Status Line */}
         <div className="px-5 py-2.5 bg-zinc-50/80 border-b border-zinc-100 flex items-center justify-between text-xs text-zinc-500 shrink-0">
           <span>
-            {trPair(lang, 'Đang mở phòng ban', 'ເປີດໃຫ້ພະແນກ')}:{' '}
+            {trPair(lang, 'Mở toàn phòng ban', 'ເປີດໃຫ້ທັງພະແນກ')}:{' '}
             <strong className="font-mono text-zinc-900">{visibleCount}</strong>
           </span>
           <span>
-            {trPair(lang, 'Chỉ Admin / Chỉ định', 'ສະເພາະແອັດມິນ / ກຳນົດ')}:{' '}
+            {trPair(lang, 'Phân quyền theo tài khoản', 'ກຳນົດສິດຕາມບັນຊີ')}:{' '}
             <strong className="font-mono text-zinc-900">{hiddenCount}</strong>
           </span>
         </div>
@@ -271,10 +271,10 @@ export default function FormSettingsModal({
                                 {explicitExtraCount > 0
                                   ? trPair(
                                       lang,
-                                      `Chỉ Admin + ${explicitExtraCount} tài khoản`,
-                                      `ແອັດມິນ + ${explicitExtraCount} ບັນຊີ`
+                                      `Phân quyền riêng · ${explicitExtraCount} tài khoản`,
+                                      `ກຳນົດສິດເອງ · ${explicitExtraCount} ບັນຊີ`
                                     )
-                                  : trPair(lang, 'Chỉ Admin (Test)', 'ສະເພາະແອັດມິນ')}
+                                  : trPair(lang, 'Phân quyền riêng (chưa cấp tài khoản)', 'ກຳນົດສິດເອງ (ຍັງບໍ່ມີບັນຊີ)')}
                               </span>
                             </>
                           )}
