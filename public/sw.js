@@ -1,4 +1,4 @@
-const CACHE_NAME = "laojagro-forms-v29";
+const CACHE_NAME = "laojagro-forms-v30";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

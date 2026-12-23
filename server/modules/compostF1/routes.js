@@ -5,6 +5,7 @@ import {
   canUserAccessForm,
   getFormAccessDeniedMessage,
   getFormAccessInfo,
+  getFormDepartmentId,
   requireAuth,
 } from '../../middleware/auth.js';
 import { generateCompostExcel } from '../../excelExporter.js';
