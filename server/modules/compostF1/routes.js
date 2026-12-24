@@ -8,6 +8,7 @@ import {
   getFormDepartmentId,
   requireAuth,
 } from '../../middleware/auth.js';
+import { hasPermission } from '../../permissions.js';
 import { generateCompostExcel } from '../../excelExporter.js';
 
 const router = express.Router();
@@ -293,8 +294,8 @@ function hasStoredVal(v) {
   return v !== null && v !== undefined && String(v).trim() !== '';
 }
 
-function enforceWorkerLock(existingHydrated, normalized, role) {
-  if (role === 'admin' || role === 'manager' || !existingHydrated) {
+function enforceWorkerLock(existingHydrated, normalized, user) {
+  if (hasPermission(user, 'edit_locked') || !existingHydrated) {
     return { allowed: true, data: normalized };
   }
   const safe = {
@@ -607,6 +608,11 @@ router.post(
   requireAuth,
   checkCompostAccess,
   asyncHandler(async (req, res) => {
+    if (!hasPermission(req.user, 'create_entry')) {
+      return res.status(403).json({
+        error: 'Chức danh của bạn chưa được cấp quyền tạo mẻ ủ mới',
+      });
+    }
     const normalized = await normalizeBatchInput(req.body || {});
     if (!String(normalized.estimated_output || '').trim()) {
       return res.status(400).json({
@@ -638,13 +644,18 @@ router.put(
   requireAuth,
   checkCompostAccess,
   asyncHandler(async (req, res) => {
+    if (!hasPermission(req.user, 'create_entry') && !hasPermission(req.user, 'edit_locked')) {
+      return res.status(403).json({
+        error: 'Chức danh của bạn chưa được cấp quyền cập nhật dữ liệu',
+      });
+    }
     const existingRow = await dbGet('SELECT * FROM compost_batches WHERE id = ?', [req.params.id]);
     if (!existingRow) {
       return res.status(404).json({ error: 'Không tìm thấy mẻ ủ / ບໍ່ພົບຂໍ້ມູນກອງຝຸ່ນ' });
     }
     const existing = hydrateBatch(existingRow);
     const normalized = await normalizeBatchInput({ ...req.body, id: req.params.id }, existing);
-    const lockCheck = enforceWorkerLock(existing, normalized, req.user.role);
+    const lockCheck = enforceWorkerLock(existing, normalized, req.user);
     if (!lockCheck.allowed) {
       return res.status(403).json({
         error:
@@ -675,8 +686,8 @@ router.delete(
   requireAuth,
   checkCompostAccess,
   asyncHandler(async (req, res) => {
-    if (req.user.role === 'worker') {
-      return res.status(403).json({ error: 'Chỉ quản lý Ban Kỹ Thuật / Admin mới được xóa mẻ ủ' });
+    if (!hasPermission(req.user, 'delete_record')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xóa mẻ ủ' });
     }
     await deleteBatchPhotos(req.params.id);
     await dbRun('DELETE FROM compost_batches WHERE id = ?', [req.params.id]);
@@ -758,18 +769,21 @@ router.post(
     for (const mut of mutations) {
       if (!mut || !mut.type) continue;
       if (mut.type === 'delete') {
-        if (req.user.role !== 'worker' && mut.id) {
+        if (hasPermission(req.user, 'delete_record') && mut.id) {
           await deleteBatchPhotos(mut.id);
           await dbRun('DELETE FROM compost_batches WHERE id = ?', [mut.id]);
           applied++;
         }
       } else if (mut.type === 'upsert' && mut.data) {
+        if (!hasPermission(req.user, 'create_entry') && !hasPermission(req.user, 'edit_locked')) {
+          continue;
+        }
         const existingRow = mut.data.id
           ? await dbGet('SELECT * FROM compost_batches WHERE id = ?', [mut.data.id])
           : null;
         const existing = existingRow ? hydrateBatch(existingRow) : null;
         const normalized = await normalizeBatchInput(mut.data, existing);
-        const lockCheck = enforceWorkerLock(existing, normalized, req.user.role);
+        const lockCheck = enforceWorkerLock(existing, normalized, req.user);
         const photosMap = sanitizeTempPhotos(mut.data.temp_photos);
         const missingPhotos = findMissingTempPhotos(existing, lockCheck.data, photosMap);
         if (missingPhotos.length > 0) {
@@ -786,6 +800,9 @@ router.post(
 );
 
 async function handleExcelExport(req, res) {
+  if (!hasPermission(req.user, 'export_excel')) {
+    return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xuất file Excel' });
+  }
   try {
     const params = req.method === 'POST' ? req.body : req.query;
     const year = params.year && params.year !== 'all' ? Number(params.year) : new Date().getFullYear();

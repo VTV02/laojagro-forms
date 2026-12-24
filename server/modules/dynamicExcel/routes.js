@@ -14,6 +14,7 @@ import {
   requireAdmin,
   requireAuth,
 } from '../../middleware/auth.js';
+import { hasPermission } from '../../permissions.js';
 import {
   colToLetter,
   exportDynamicExcel,
@@ -495,6 +496,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const form = await loadAccessibleForm(req, res);
     if (!form) return;
+    if (!hasPermission(req.user, 'create_entry')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền thêm bản ghi mới' });
+    }
     await ensureDynamicFormTables();
     const tpl = await dbGet('SELECT schema_json FROM form_templates WHERE form_id = ?', [form.id]);
     if (!tpl) {
@@ -555,7 +559,10 @@ router.put(
     const fields = safeParseJson(tpl?.schema_json, []);
     const cleanData = sanitizeRecordData(req.body?.data || req.body, fields);
 
-    if (req.user.role === 'worker') {
+    if (!hasPermission(req.user, 'create_entry') && !hasPermission(req.user, 'edit_locked')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền chỉnh sửa dữ liệu' });
+    }
+    if (!hasPermission(req.user, 'edit_locked')) {
       for (const f of fields) {
         if (f.type === 'auto_stt') continue;
         const prev = existing.data?.[f.key];
@@ -599,8 +606,8 @@ router.delete(
   asyncHandler(async (req, res) => {
     const form = await loadAccessibleForm(req, res);
     if (!form) return;
-    if (req.user.role === 'worker') {
-      return res.status(403).json({ error: 'Chỉ Quản lý hoặc Admin mới được xóa bản ghi' });
+    if (!hasPermission(req.user, 'delete_record')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xóa bản ghi' });
     }
     await ensureDynamicFormTables();
     await dbRun('DELETE FROM dynamic_form_records WHERE id = ? AND form_id = ?', [req.params.recordId, form.id]);
@@ -621,6 +628,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const form = await loadAccessibleForm(req, res);
     if (!form) return;
+    if (!hasPermission(req.user, 'export_excel')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xuất file Excel' });
+    }
     await ensureDynamicFormTables();
     const tpl = await dbGet('SELECT * FROM form_templates WHERE form_id = ?', [form.id]);
     const buf = await loadTemplateBuffer(tpl);

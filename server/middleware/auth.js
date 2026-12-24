@@ -1,4 +1,11 @@
-import { dbGet, ensureWellMonitorTables, verifyToken } from '../db.js';
+import { dbGet, ensureRolesTable, ensureWellMonitorTables, verifyToken } from '../db.js';
+import {
+  DEFAULT_SYSTEM_ROLES,
+  getFallbackPermissionsForRole,
+  hasPermission,
+  isSystemAdminUser,
+  normalizePermissions,
+} from '../permissions.js';
 
 export function parseAllowedFormIds(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -18,18 +25,32 @@ export function parseAllowedFormIds(raw) {
 
 export async function enrichUser(u) {
   if (!u) return null;
-  const dept = u.department_id
-    ? await dbGet('SELECT id, code, name_vi, name_lo, accent FROM departments WHERE id = ?', [u.department_id])
-    : null;
+  await ensureRolesTable();
+  const [dept, roleRow] = await Promise.all([
+    u.department_id
+      ? dbGet('SELECT id, code, name_vi, name_lo, accent FROM departments WHERE id = ?', [u.department_id])
+      : Promise.resolve(null),
+    dbGet('SELECT id, name_vi, name_lo, permissions_json, is_system FROM roles WHERE id = ?', [u.role]),
+  ]);
+
+  const fallbackMeta = DEFAULT_SYSTEM_ROLES.find((r) => r.id === u.role);
+  const permissions = roleRow
+    ? normalizePermissions(roleRow.permissions_json, u.role)
+    : getFallbackPermissionsForRole(u.role);
+  const isSysAdmin = u.role === 'admin' || Boolean(permissions.manage_system);
+
   return {
     id: u.id,
     username: u.username,
     full_name: u.full_name,
     role: u.role,
+    role_name_vi: roleRow?.name_vi || fallbackMeta?.name_vi || u.role,
+    role_name_lo: roleRow?.name_lo || fallbackMeta?.name_lo || '',
+    permissions,
     department_id: u.department_id || null,
     department: dept || null,
     preferred_lang: u.preferred_lang,
-    allowed_form_ids: u.role === 'admin' ? null : parseAllowedFormIds(u.allowed_form_ids),
+    allowed_form_ids: isSysAdmin ? null : parseAllowedFormIds(u.allowed_form_ids),
     active: u.active,
     created_at: u.created_at,
   };
@@ -37,27 +58,26 @@ export async function enrichUser(u) {
 
 export function canAccessDept(user, deptId) {
   if (!user) return false;
-  if (user.role === 'admin' || !user.department_id) return true;
+  if (isSystemAdminUser(user) || !user.department_id) return true;
   return user.department_id === deptId;
 }
 
 export function isFormVisibleToUser(user, formRow) {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (isSystemAdminUser(user)) return true;
   if (!formRow) return true;
   return Number(formRow.is_visible ?? 1) !== 0;
 }
 
 /**
  * Single source of truth for whether a user can see and work with a form/template:
- * - Admin: always allowed
+ * - System Admin (`admin` or role with `manage_system`): always allowed
  * - User with explicit `allowed_form_ids` array: allowed iff `formRow.id` is in the array
- *   (supports per-user scoping within a dept, cross-dept assignment, and beta-testing hidden templates)
  * - User with `allowed_form_ids === null`: default department access + form must be visible (`is_visible !== 0`)
  */
 export function canUserAccessForm(user, formRow) {
   if (!user || !formRow) return false;
-  if (user.role === 'admin') return true;
+  if (isSystemAdminUser(user)) return true;
   if (Array.isArray(user.allowed_form_ids)) {
     return Boolean(formRow.id && user.allowed_form_ids.includes(formRow.id));
   }
@@ -108,8 +128,21 @@ export async function requireAuth(req, res, next) {
 }
 
 export function requireAdmin(req, res, next) {
-  if (req.user?.role !== 'admin') {
+  if (!isSystemAdminUser(req.user)) {
     return res.status(403).json({ error: 'Admin access required / ສະເພາະຜູ້ບໍລິຫານ' });
   }
   next();
+}
+
+export function requirePermission(permKey, message) {
+  return (req, res, next) => {
+    if (!hasPermission(req.user, permKey)) {
+      return res.status(403).json({
+        error:
+          message ||
+          'Tài khoản chưa được cấp quyền thực hiện thao tác này / ບັນຊີບໍ່ມີສິດດຳເນີນການນີ້',
+      });
+    }
+    next();
+  };
 }

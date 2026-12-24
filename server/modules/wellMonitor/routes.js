@@ -13,6 +13,7 @@ import {
   getFormAccessInfo,
   requireAuth,
 } from '../../middleware/auth.js';
+import { hasPermission } from '../../permissions.js';
 import { generateWellMonitorExcel } from '../../wellExcelExporter.js';
 import {
   DEFAULT_WELL_COUNT,
@@ -354,7 +355,15 @@ router.put(
       return res.status(400).json({ error: 'Định dạng tháng không hợp lệ (YYYY-MM)' });
     }
     const { year, month, ym } = parsed;
-    const isWorker = req.user.role === 'worker';
+    const canCreate = hasPermission(req.user, 'create_entry');
+    const canEditLocked = hasPermission(req.user, 'edit_locked');
+    const canDelete = hasPermission(req.user, 'delete_record');
+    const isWorker = !canEditLocked;
+    if (!canCreate && !canEditLocked && !canDelete) {
+      return res.status(403).json({
+        error: 'Chức danh của bạn chưa được cấp quyền nhập hoặc chỉnh sửa dữ liệu',
+      });
+    }
     const existingRow = await dbGet('SELECT * FROM well_months WHERE ym = ?', [ym]);
     const existingOpening = safeJsonParse(existingRow?.opening_meters_json, {});
     const existingMeta = safeJsonParse(existingRow?.meta_json, {});
@@ -392,7 +401,16 @@ router.put(
         continue;
       }
 
-      if (isWorker && prevVal !== null) {
+      if (prevVal === null && nextVal !== null && !canCreate && !canEditLocked) {
+        return res.status(403).json({
+          error: 'Chức danh của bạn chưa được cấp quyền nhập dữ liệu mới',
+        });
+      }
+      if (prevVal !== null && nextVal === null && !canDelete && !canEditLocked) {
+        violated.push(`GK${k.padStart(2, '0')}`);
+        continue;
+      }
+      if (prevVal !== null && nextVal !== null && !canEditLocked) {
         violated.push(`GK${k.padStart(2, '0')}`);
         continue;
       }
@@ -518,9 +536,9 @@ router.delete(
   requireAuth,
   checkWellAccess,
   asyncHandler(async (req, res) => {
-    if (req.user.role === 'worker') {
+    if (!hasPermission(req.user, 'delete_record')) {
       return res.status(403).json({
-        error: 'Chỉ Quản lý Ban Kỹ Thuật / Admin mới được xóa chỉ số đầu kỳ',
+        error: 'Chức danh của bạn chưa được cấp quyền xóa chỉ số đầu kỳ',
       });
     }
     const parsed = parseYm(req.params.ym);
@@ -565,7 +583,15 @@ router.put(
       return res.status(400).json({ error: 'Định dạng tháng không hợp lệ (YYYY-MM)' });
     }
     const { year, month, ym } = parsed;
-    const isWorker = req.user.role === 'worker';
+    const canCreate = hasPermission(req.user, 'create_entry');
+    const canEditLocked = hasPermission(req.user, 'edit_locked');
+    const canDelete = hasPermission(req.user, 'delete_record');
+    const isWorker = !canEditLocked;
+    if (!canCreate && !canEditLocked && !canDelete) {
+      return res.status(403).json({
+        error: 'Chức danh của bạn chưa được cấp quyền nhập hoặc chỉnh sửa dữ liệu',
+      });
+    }
     const existingRow = await dbGet('SELECT * FROM well_months WHERE ym = ?', [ym]);
     const existingLevels = safeJsonParse(existingRow?.water_levels_json, {});
     const existingMeta = safeJsonParse(existingRow?.meta_json, {});
@@ -601,7 +627,16 @@ router.put(
         continue;
       }
 
-      if (isWorker && prevVal !== null) {
+      if (prevVal === null && nextVal !== null && !canCreate && !canEditLocked) {
+        return res.status(403).json({
+          error: 'Chức danh của bạn chưa được cấp quyền nhập dữ liệu mới',
+        });
+      }
+      if (prevVal !== null && nextVal === null && !canDelete && !canEditLocked) {
+        violated.push(`GK${k.padStart(2, '0')}`);
+        continue;
+      }
+      if (prevVal !== null && nextVal !== null && !canEditLocked) {
         violated.push(`GK${k.padStart(2, '0')}`);
         continue;
       }
@@ -723,7 +758,15 @@ router.put(
       return res.status(400).json({ error: 'Ngày ghi nhận không hợp lệ (YYYY-MM-DD)' });
     }
     const { ym, day, logDate } = parsed;
-    const isWorker = req.user.role === 'worker';
+    const canCreate = hasPermission(req.user, 'create_entry');
+    const canEditLocked = hasPermission(req.user, 'edit_locked');
+    const canDelete = hasPermission(req.user, 'delete_record');
+    const isWorker = !canEditLocked;
+    if (!canCreate && !canEditLocked && !canDelete) {
+      return res.status(403).json({
+        error: 'Chức danh của bạn chưa được cấp quyền nhập hoặc chỉnh sửa dữ liệu',
+      });
+    }
     const actorName = req.user.full_name || req.user.username;
 
     // Load current month ledger to check exact previous meter reading for every well on `day`
@@ -783,8 +826,17 @@ router.put(
         continue;
       }
 
-      // Worker lock: cannot overwrite or delete an already saved well reading
-      if (isWorker && prevSaved !== null) {
+      // Permission enforcement: create vs edit locked vs delete single cell
+      if (prevSaved === null && nextVal !== null && !canCreate && !canEditLocked) {
+        return res.status(403).json({
+          error: 'Chức danh của bạn chưa được cấp quyền ghi nhận chỉ số mới',
+        });
+      }
+      if (prevSaved !== null && nextVal === null && !canDelete && !canEditLocked) {
+        violated.push(`GK${k.padStart(2, '0')}`);
+        continue;
+      }
+      if (prevSaved !== null && nextVal !== null && !canEditLocked) {
         violated.push(`GK${k.padStart(2, '0')}`);
         continue;
       }
@@ -887,7 +939,7 @@ router.put(
         : existingRow?.notes || '';
 
     if (Object.keys(nextMeters).length === 0 && !notes) {
-      if (existingRow && !isWorker) {
+      if (existingRow && (canDelete || canEditLocked)) {
         await deleteDayPhotos(logDate);
         await dbRun('DELETE FROM well_daily_logs WHERE log_date = ?', [logDate]);
       }
@@ -941,8 +993,8 @@ router.delete(
   requireAuth,
   checkWellAccess,
   asyncHandler(async (req, res) => {
-    if (req.user.role === 'worker') {
-      return res.status(403).json({ error: 'Chỉ Quản lý Ban Kỹ Thuật / Admin mới được xóa dòng dữ liệu' });
+    if (!hasPermission(req.user, 'delete_record')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xóa dòng dữ liệu' });
     }
     const parsed = parseLogDate(req.params.logDate);
     if (!parsed) {
@@ -1006,6 +1058,9 @@ router.get(
   requireAuth,
   checkWellAccess,
   asyncHandler(async (req, res) => {
+    if (!hasPermission(req.user, 'export_excel')) {
+      return res.status(403).json({ error: 'Chức danh của bạn chưa được cấp quyền xuất file Excel' });
+    }
     const now = new Date();
     const defaultYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const ym = String(req.query.ym || defaultYm).trim();

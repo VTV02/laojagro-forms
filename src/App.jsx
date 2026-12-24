@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { tr, trPair } from './i18n';
 import {
+  apiFetch,
   getAuthSession,
   saveAuthSession,
   clearAuthSession,
@@ -22,6 +23,7 @@ import {
   getOfflineQueue,
   getCachedWorkspace,
 } from './offlineStore';
+import { isSystemAdmin } from './utils/permissions';
 import { getFormModule, hasFormModule } from './modules/registry';
 import LoginView from './components/LoginView';
 import DepartmentHubView from './components/DepartmentHubView';
@@ -188,6 +190,27 @@ export default function App() {
     refreshWorkspace(true);
   }, [session.token]);
 
+  // Silently sync user profile & live role permissions on app load/refresh
+  useEffect(() => {
+    if (!session.token) return;
+    let cancelled = false;
+    apiFetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !data?.user) return;
+        saveAuthSession(session.token, data.user);
+        setSession((prev) => ({ ...prev, user: data.user }));
+      })
+      .catch((err) => {
+        if (!cancelled && err?.status === 401) {
+          handleAuthExpired();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.token]);
+
   useEffect(() => {
     function onKeyDown(e) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -308,7 +331,7 @@ export default function App() {
     );
   }
 
-  const isAdmin = session.user.role === 'admin';
+  const isAdmin = isSystemAdmin(session.user);
   const userDeptLabel = session.user.department
     ? `${session.user.department.code} · ${trPair(lang, session.user.department.name_vi, session.user.department.name_lo)}`
     : trPair(lang, 'Phòng ban', 'ພະແນກ');

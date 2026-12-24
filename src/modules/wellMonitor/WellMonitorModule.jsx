@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { trPair } from '../../i18n';
 import { apiFetch, getAuthSession } from '../../offlineStore';
+import { hasPermission } from '../../utils/permissions';
 import {
   WELL_NUMBERS,
   formatShortDayDate,
@@ -45,7 +46,10 @@ export default function WellMonitorModule({
   showToast,
   onAuthExpired,
 }) {
-  const isWorker = user?.role === 'worker';
+  const canCreate = hasPermission(user, 'create_entry');
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canViewAnalytics = hasPermission(user, 'view_analytics');
+  const canExport = hasPermission(user, 'export_excel');
   // Single unified ISO date state drives BOTH day and month cleanly
   const [selectedDateIso, setSelectedDateIso] = useState(() => getTodayIso());
   const selectedYm = selectedDateIso.slice(0, 7);
@@ -87,8 +91,8 @@ export default function WellMonitorModule({
   const [viewMode, setViewMode] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 1024 ? 'cards' : 'sheet'
   );
-  // Workers stay in the streamlined field card view without spreadsheets or analytics
-  const effectiveViewMode = isWorker || isMobileViewport ? 'cards' : viewMode;
+  // Roles without `view_analytics` stay in the streamlined field card view without spreadsheets or analytics
+  const effectiveViewMode = !canViewAnalytics || isMobileViewport ? 'cards' : viewMode;
 
   const [entryModal, setEntryModal] = useState({ open: false, mode: 'day', dayNum: 1 });
   const [quickSheet, setQuickSheet] = useState({
@@ -196,13 +200,13 @@ export default function WellMonitorModule({
   // Handle commands from ⌘K Command Palette
   useEffect(() => {
     if (!externalTrigger) return;
-    if (externalTrigger.type === 'create') {
+    if (externalTrigger.type === 'create' && (canCreate || canEditLocked)) {
       openTodayEntry();
-    } else if (externalTrigger.type === 'export' && !isWorker) {
+    } else if (externalTrigger.type === 'export' && canExport) {
       handleExportExcel();
     }
     onClearExternalTrigger?.();
-  }, [externalTrigger, openTodayEntry, handleExportExcel, isWorker, onClearExternalTrigger]);
+  }, [externalTrigger, openTodayEntry, handleExportExcel, canCreate, canEditLocked, canExport, onClearExternalTrigger]);
 
   async function handleSaveDay(logDate, payload) {
     const res = await apiFetch(`/api/forms/well-monitor/days/${encodeURIComponent(logDate)}`, {
@@ -344,7 +348,7 @@ export default function WellMonitorModule({
 
         {/* Right Controls (Desktop — mobile uses bottom dock to avoid double buttons) */}
         <div className="hidden lg:flex items-center gap-2 ml-auto shrink-0">
-          {!isWorker && (
+          {canViewAnalytics && (
             <div className="inline-flex items-center bg-zinc-200/60 p-1 rounded-xl">
               <button
                 type="button"
@@ -405,7 +409,7 @@ export default function WellMonitorModule({
             </span>
           </button>
 
-          {!isWorker && (
+          {canExport && (
             <>
               <button
                 type="button"
@@ -432,19 +436,21 @@ export default function WellMonitorModule({
             </>
           )}
 
-          <button
-            type="button"
-            onClick={openTodayEntry}
-            className="pin-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{trPair(lang, 'Ghi chỉ số 9h', 'ຈົດ 9 ໂມງ')}</span>
-          </button>
+          {(canCreate || canEditLocked) && (
+            <button
+              type="button"
+              onClick={openTodayEntry}
+              className="pin-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{trPair(lang, 'Ghi chỉ số 9h', 'ຈົດ 9 ໂມງ')}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Single Quiet Hairline Summary Strip — Manager & Admin ONLY (replaces 4-box AI KPI grid) */}
-      {!isWorker && ledger && (
+      {/* Single Quiet Hairline Summary Strip — Roles with `view_analytics` ONLY */}
+      {canViewAnalytics && ledger && (
         <div className="no-print bg-white border border-zinc-200/80 rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
           <div className="flex items-baseline gap-2">
             <span className="text-zinc-500">{trPair(lang, 'Lũy kế tháng', 'ສະສົມເດືອນ')}</span>
@@ -568,7 +574,7 @@ export default function WellMonitorModule({
           </span>
         </button>
 
-        {isWorker ? (
+        {!canExport ? (
           <button
             type="button"
             onClick={openWaterLevelAction}
@@ -643,7 +649,7 @@ export default function WellMonitorModule({
         photos={photoModal.photos}
         initialKey={photoModal.initialKey}
         lang={lang}
-        canEdit={!isWorker}
+        canEdit={canEditLocked}
         onEdit={handleEditFromPhoto}
         onClose={() => setPhotoModal({ open: false, photos: [], initialKey: null })}
       />

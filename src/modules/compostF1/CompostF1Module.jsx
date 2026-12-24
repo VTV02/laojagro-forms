@@ -8,6 +8,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { tr, trPair } from '../../i18n';
+import { hasPermission } from '../../utils/permissions';
 import {
   loadBatchesWithOfflineSupport,
   upsertBatchWithOfflineSupport,
@@ -61,8 +62,10 @@ export default function CompostF1Module({
   const [moldFormat, setMoldFormat] = useState('both');
 
   const effectiveViewMode = isMobileViewport ? 'cards' : viewMode;
-  const canDelete = user?.role === 'admin' || user?.role === 'manager';
-  const canEditLocked = user?.role === 'admin' || user?.role === 'manager';
+  const canCreate = hasPermission(user, 'create_entry');
+  const canDelete = hasPermission(user, 'delete_record');
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canExport = hasPermission(user, 'export_excel');
 
   async function refreshBatches() {
     try {
@@ -85,11 +88,11 @@ export default function CompostF1Module({
   // Handle commands dispatched from ⌘K Command Palette
   useEffect(() => {
     if (!externalTrigger) return;
-    if (externalTrigger.type === 'create') {
+    if (externalTrigger.type === 'create' && canCreate) {
       setEditingBatch(null);
       setEditorTab(0);
       setEditorOpen(true);
-    } else if (externalTrigger.type === 'export') {
+    } else if (externalTrigger.type === 'export' && canExport) {
       setExportOpen(true);
     } else if (externalTrigger.type === 'edit' && externalTrigger.batch) {
       setEditingBatch(externalTrigger.batch);
@@ -284,23 +287,27 @@ export default function CompostF1Module({
           </div>
 
           <div className="hidden lg:flex items-center gap-2 pl-1">
-            <button
-              type="button"
-              onClick={() => setExportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-zinc-200/90 hover:border-zinc-300 text-zinc-800 text-xs font-medium shadow-2xs transition cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              {tr(lang, 'exportExcel')}
-            </button>
+            {canExport && (
+              <button
+                type="button"
+                onClick={() => setExportOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-zinc-200/90 hover:border-zinc-300 text-zinc-800 text-xs font-medium shadow-2xs transition cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                {tr(lang, 'exportExcel')}
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="pin-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {tr(lang, 'newBatch')}
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="pin-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {tr(lang, 'newBatch')}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -338,23 +345,27 @@ export default function CompostF1Module({
           <span className="mt-0.5">{lang === 'lo' ? 'ພະແນກ' : 'Phòng ban'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="pin-btn-primary flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span className="truncate">{lang === 'lo' ? 'ເພີ່ມກອງຝຸ່ນ' : 'Tạo mẻ ủ mới'}</span>
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="pin-btn-primary flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-sm font-medium cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="truncate">{lang === 'lo' ? 'ເພີ່ມກອງຝຸ່ນ' : 'Tạo mẻ ủ mới'}</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setExportOpen(true)}
-          className="flex flex-col items-center justify-center px-2.5 py-1 text-zinc-700 text-[10px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span className="mt-0.5">Excel</span>
-        </button>
+        {canExport && (
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="flex flex-col items-center justify-center px-2.5 py-1 text-zinc-700 text-[10px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="mt-0.5">Excel</span>
+          </button>
+        )}
       </nav>
 
       <BatchEditorModal

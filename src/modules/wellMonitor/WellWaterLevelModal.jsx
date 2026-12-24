@@ -4,6 +4,7 @@ import { X, Droplets, Camera, Check, Lock, Loader2, Eye, AlertTriangle } from 'l
 import { trPair } from '../../i18n';
 import { compressAndWatermarkTempPhoto } from '../../utils/tempPhoto';
 import { formatMetaTime, shortAuthorName } from '../../utils/compostWorkflow';
+import { hasPermission } from '../../utils/permissions';
 import {
   WELL_NUMBERS,
   formatWellNum,
@@ -29,8 +30,7 @@ export default function WellWaterLevelModal({
   onSave,
   onInspectPhoto,
 }) {
-  const isWorker = user?.role === 'worker';
-  const canEditLocked = !isWorker;
+  const canEditLocked = hasPermission(user, 'edit_locked');
 
   const [levels, setLevels] = useState({});
   const [pendingPhotos, setPendingPhotos] = useState({});

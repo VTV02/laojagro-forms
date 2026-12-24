@@ -20,6 +20,7 @@ import {
 import { trPair } from '../../i18n';
 import { compressAndWatermarkTempPhoto } from '../../utils/tempPhoto';
 import { formatMetaTime, shortAuthorName } from '../../utils/compostWorkflow';
+import { hasPermission } from '../../utils/permissions';
 import {
   WELL_NUMBERS,
   formatShortDayDate,
@@ -57,8 +58,10 @@ export default function WellQuickEntrySheet({
   onSaveWaterLevels,
   onInspectPhoto,
 }) {
-  const isWorker = user?.role === 'worker';
-  const canEditLocked = !isWorker;
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canDelete = hasPermission(user, 'delete_record');
+  const canViewAnalytics = hasPermission(user, 'view_analytics');
+  const isWorker = !canEditLocked;
   const requirePhoto = true;
 
   const [well, setWell] = useState(initialWell);
@@ -169,7 +172,7 @@ export default function WellQuickEntrySheet({
       currentWellState.manualVal !== null &&
       currentWellState.manualVal !== undefined);
   const canDeleteCurrent =
-    canEditLocked &&
+    canDelete &&
     !locked &&
     (mode === 'opening'
       ? currentWellState.manualVal !== null && currentWellState.manualVal !== undefined
@@ -528,7 +531,7 @@ export default function WellQuickEntrySheet({
               )}
             </div>
 
-            {!isWorker && mode === 'day' && liveInfo.cons !== null && (
+            {canViewAnalytics && mode === 'day' && liveInfo.cons !== null && (
               <span className="font-mono text-xs font-semibold text-zinc-900 tabular-nums">
                 {trPair(lang, 'Tiêu thụ', 'ໃຊ້ໄດ້')}: +{formatWellNum(liveInfo.cons)} m³
               </span>

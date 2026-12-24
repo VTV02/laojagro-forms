@@ -5,6 +5,7 @@ import {
   dbAll,
   dbGet,
   dbRun,
+  ensureRolesTable,
   ensureWellMonitorTables,
   getDbPath,
   getEnv,
@@ -23,6 +24,14 @@ import {
   requireAuth,
   requireAdmin,
 } from '../middleware/auth.js';
+import {
+  FULL_PERMISSIONS,
+  PERMISSION_CATALOG,
+  hasPermission,
+  isSystemAdminUser,
+  normalizePermissions,
+  slugifyRoleId,
+} from '../permissions.js';
 import { getModuleRecordCount } from '../modules/registry.js';
 import {
   deleteDynamicFormAssets,
@@ -83,7 +92,7 @@ router.get(
   requireAuth,
   asyncHandler(async (req, res) => {
     await ensureWellMonitorTables();
-    const isAdmin = req.user.role === 'admin';
+    const isAdmin = isSystemAdminUser(req.user);
     const isGlobal = isAdmin || !req.user.department_id;
 
     const allForms = await dbAll('SELECT * FROM form_definitions ORDER BY is_pinned DESC, created_at ASC');
@@ -352,15 +361,15 @@ router.put(
     if (!targetRow) {
       return res.status(404).json({ error: 'Không tìm thấy tài khoản' });
     }
-    if (targetRow.role === 'admin') {
-      return res.status(400).json({ error: 'Tài khoản Admin luôn có toàn quyền mọi biểu mẫu' });
+    const targetUser = await enrichUser(targetRow);
+    if (isSystemAdminUser(targetUser)) {
+      return res.status(400).json({ error: 'Tài khoản Quản trị hệ thống luôn có toàn quyền mọi biểu mẫu' });
     }
 
     const resetToDefault = Boolean(req.body?.reset_to_default);
     let nextJson = null;
 
     if (!resetToDefault) {
-      const targetUser = await enrichUser(targetRow);
       const allForms = await dbAll('SELECT * FROM form_definitions');
       const currentSet = Array.isArray(targetUser.allowed_form_ids)
         ? new Set(targetUser.allowed_form_ids)
@@ -392,12 +401,168 @@ router.put(
   })
 );
 
+// --- ADMIN ROLE & PERMISSION MANAGEMENT ---
+async function formatRoleRow(r) {
+  const cntRow = await dbGet('SELECT COUNT(*) AS cnt FROM users WHERE role = ?', [r.id]);
+  return {
+    id: r.id,
+    name_vi: r.name_vi,
+    name_lo: r.name_lo || '',
+    description_vi: r.description_vi || '',
+    permissions: normalizePermissions(r.permissions_json, r.id),
+    is_system: Boolean(Number(r.is_system || 0)),
+    sort_order: Number(r.sort_order || 10),
+    user_count: Number(cntRow?.cnt || 0),
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  };
+}
+
+router.get(
+  '/roles',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    await ensureRolesTable();
+    const rows = await dbAll('SELECT * FROM roles ORDER BY sort_order ASC, created_at ASC');
+    const roles = await Promise.all(rows.map(formatRoleRow));
+    res.json({ roles, permission_catalog: PERMISSION_CATALOG });
+  })
+);
+
+router.post(
+  '/roles',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await ensureRolesTable();
+    const {
+      id: rawId = '',
+      name_vi = '',
+      name_lo = '',
+      description_vi = '',
+      permissions = {},
+    } = req.body || {};
+    const cleanNameVi = String(name_vi).trim();
+    if (!cleanNameVi) {
+      return res.status(400).json({ error: 'Vui lòng nhập tên chức danh / ກະລຸນາປ້ອນຊື່ຕຳແໜ່ງ' });
+    }
+    let roleId = slugifyRoleId(rawId || cleanNameVi);
+    if (await dbGet('SELECT id FROM roles WHERE id = ?', [roleId])) {
+      if (rawId) {
+        return res.status(409).json({ error: `Mã chức danh "${roleId}" đã tồn tại` });
+      }
+      roleId = `${roleId}_${Date.now().toString(36).slice(-3)}`;
+    }
+    const cleanPerms = normalizePermissions(permissions, roleId);
+    const maxSort = (await dbGet('SELECT COALESCE(MAX(sort_order), 10) AS m FROM roles'))?.m || 10;
+
+    await dbRun(
+      `INSERT INTO roles (id, name_vi, name_lo, description_vi, permissions_json, is_system, sort_order)
+       VALUES (?, ?, ?, ?, ?, 0, ?)`,
+      [
+        roleId,
+        cleanNameVi,
+        String(name_lo || '').trim(),
+        String(description_vi || '').trim(),
+        JSON.stringify(cleanPerms),
+        Number(maxSort) + 1,
+      ]
+    );
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      `role:${roleId}`,
+      'create_role',
+      req.user.username,
+      JSON.stringify({ id: roleId, name_vi: cleanNameVi, permissions: cleanPerms }),
+    ]);
+    const created = await dbGet('SELECT * FROM roles WHERE id = ?', [roleId]);
+    res.status(201).json({ role: await formatRoleRow(created) });
+  })
+);
+
+router.put(
+  '/roles/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await ensureRolesTable();
+    const existing = await dbGet('SELECT * FROM roles WHERE id = ?', [req.params.id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Không tìm thấy chức danh' });
+    }
+    const nextNameVi =
+      req.body.name_vi !== undefined ? String(req.body.name_vi).trim() : existing.name_vi;
+    if (!nextNameVi) {
+      return res.status(400).json({ error: 'Tên chức danh không được để trống' });
+    }
+    const nextNameLo =
+      req.body.name_lo !== undefined ? String(req.body.name_lo).trim() : existing.name_lo || '';
+    const nextDescVi =
+      req.body.description_vi !== undefined
+        ? String(req.body.description_vi).trim()
+        : existing.description_vi || '';
+    const nextPerms =
+      existing.id === 'admin'
+        ? { ...FULL_PERMISSIONS }
+        : req.body.permissions !== undefined
+        ? normalizePermissions(req.body.permissions, existing.id)
+        : normalizePermissions(existing.permissions_json, existing.id);
+
+    await dbRun(
+      `UPDATE roles
+       SET name_vi = ?, name_lo = ?, description_vi = ?, permissions_json = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+      [nextNameVi, nextNameLo, nextDescVi, JSON.stringify(nextPerms), existing.id]
+    );
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      `role:${existing.id}`,
+      'update_role',
+      req.user.username,
+      JSON.stringify({ id: existing.id, name_vi: nextNameVi, permissions: nextPerms }),
+    ]);
+    const updated = await dbGet('SELECT * FROM roles WHERE id = ?', [existing.id]);
+    res.json({ role: await formatRoleRow(updated) });
+  })
+);
+
+router.delete(
+  '/roles/:id',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await ensureRolesTable();
+    const existing = await dbGet('SELECT * FROM roles WHERE id = ?', [req.params.id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Không tìm thấy chức danh' });
+    }
+    if (Number(existing.is_system || 0) === 1 || ['admin', 'manager', 'worker'].includes(existing.id)) {
+      return res.status(400).json({ error: 'Không thể xóa chức danh hệ thống mặc định' });
+    }
+    const cntRow = await dbGet('SELECT COUNT(*) AS cnt FROM users WHERE role = ?', [existing.id]);
+    const count = Number(cntRow?.cnt || 0);
+    if (count > 0) {
+      return res.status(409).json({
+        error: `Đang có ${count} tài khoản sử dụng chức danh "${existing.name_vi}". Hãy đổi chức danh của các tài khoản đó trước khi xóa.`,
+      });
+    }
+    await dbRun('DELETE FROM roles WHERE id = ?', [existing.id]);
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      `role:${existing.id}`,
+      'delete_role',
+      req.user.username,
+      JSON.stringify({ id: existing.id, name_vi: existing.name_vi }),
+    ]);
+    res.json({ ok: true });
+  })
+);
+
 // --- ADMIN USER MANAGEMENT ---
 router.get(
   '/users',
   requireAuth,
   requireAdmin,
   asyncHandler(async (_req, res) => {
+    await ensureRolesTable();
     await ensureWellMonitorTables();
     const rows = await dbAll('SELECT * FROM users ORDER BY created_at ASC');
     const users = await Promise.all(rows.map(enrichUser));
@@ -410,6 +575,7 @@ router.post(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
+    await ensureRolesTable();
     await ensureWellMonitorTables();
     const {
       username,
@@ -423,20 +589,28 @@ router.post(
     if (!username || !password || !full_name) {
       return res.status(400).json({ error: 'Thiếu thông tin bắt buộc / ຂໍ້ມູນບໍ່ຄົບຖ້ວນ' });
     }
+    const cleanRole = String(role || 'worker').trim();
+    const roleRow = await dbGet('SELECT * FROM roles WHERE id = ?', [cleanRole]);
+    if (!roleRow) {
+      return res.status(400).json({ error: `Chức danh "${cleanRole}" không tồn tại` });
+    }
+    const rolePerms = normalizePermissions(roleRow.permissions_json, roleRow.id);
+    const isRoleSysAdmin = roleRow.id === 'admin' || Boolean(rolePerms.manage_system);
+
     const cleanUser = String(username).trim().toLowerCase();
     if (await dbGet('SELECT id FROM users WHERE username = ?', [cleanUser])) {
       return res.status(409).json({ error: 'Tên đăng nhập đã tồn tại / ຊື່ຜູ້ໃຊ້ນີ້ມີແລ້ວ' });
     }
     const id = crypto.randomUUID();
-    const finalDept = role === 'admin' && !department_id ? null : department_id || null;
+    const finalDept = isRoleSysAdmin && !department_id ? null : department_id || null;
     const allowedIdsJson =
-      role === 'admin' || allowed_form_ids === null || allowed_form_ids === undefined
+      isRoleSysAdmin || allowed_form_ids === null || allowed_form_ids === undefined
         ? null
         : JSON.stringify(parseAllowedFormIds(allowed_form_ids) || []);
 
     await dbRun(
       'INSERT INTO users (id, username, password_hash, full_name, role, department_id, preferred_lang, allowed_form_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, cleanUser, hashPassword(String(password)), String(full_name).trim(), role, finalDept, preferred_lang, allowedIdsJson]
+      [id, cleanUser, hashPassword(String(password)), String(full_name).trim(), cleanRole, finalDept, preferred_lang, allowedIdsJson]
     );
     const created = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
     res.status(201).json({ user: await enrichUser(created) });
@@ -448,22 +622,25 @@ router.put(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
+    await ensureRolesTable();
     await ensureWellMonitorTables();
     const { id } = req.params;
     const target = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
     if (!target) return res.status(404).json({ error: 'User not found' });
 
-    const VALID_ROLES = ['admin', 'manager', 'worker'];
-    const requestedRole = req.body.role !== undefined ? req.body.role : target.role;
-    if (!VALID_ROLES.includes(requestedRole)) {
-      return res.status(400).json({ error: 'Vai trò không hợp lệ' });
+    const requestedRole = req.body.role !== undefined ? String(req.body.role).trim() : target.role;
+    const roleRow = await dbGet('SELECT * FROM roles WHERE id = ?', [requestedRole]);
+    if (!roleRow) {
+      return res.status(400).json({ error: `Chức danh "${requestedRole}" không tồn tại` });
     }
     const rootAdminUsername = getEnv('ADMIN_USERNAME', 'admin').toLowerCase();
     const isRootAdmin = target.username === rootAdminUsername;
     const fullName = req.body.full_name !== undefined ? String(req.body.full_name).trim() : target.full_name;
-    const role = isRootAdmin ? 'admin' : requestedRole;
+    const role = isRootAdmin ? 'admin' : roleRow.id;
+    const rolePerms = normalizePermissions(roleRow.permissions_json, role);
+    const isRoleSysAdmin = isRootAdmin || role === 'admin' || Boolean(rolePerms.manage_system);
     const deptId =
-      isRootAdmin || role === 'admin'
+      isRoleSysAdmin
         ? null
         : req.body.department_id !== undefined
         ? req.body.department_id || null
@@ -479,7 +656,7 @@ router.put(
         : target.active;
 
     let allowedIdsJson = target.allowed_form_ids ?? null;
-    if (isRootAdmin || role === 'admin') {
+    if (isRoleSysAdmin) {
       allowedIdsJson = null;
     } else if (req.body.allowed_form_ids !== undefined) {
       allowedIdsJson =
@@ -511,17 +688,17 @@ router.put(
   })
 );
 
-// --- AUDIT LOGS (Admin: all | Manager: department-scoped) ---
+// --- AUDIT LOGS (System Admin: all | Role with view_audit_logs: department-scoped) ---
 router.get(
   '/audit-logs',
   requireAuth,
   asyncHandler(async (req, res) => {
-    if (req.user.role === 'worker') {
+    if (!hasPermission(req.user, 'view_audit_logs')) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     const limit = Math.min(200, Math.max(10, Number(req.query.limit || 50)));
     const logs =
-      req.user.role === 'admin'
+      isSystemAdminUser(req.user) || !req.user.department_id
         ? await dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit])
         : await dbAll(
             `SELECT a.*

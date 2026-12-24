@@ -16,6 +16,7 @@ import {
 import { trPair } from '../../i18n';
 import { compressAndWatermarkTempPhoto } from '../../utils/tempPhoto';
 import { formatMetaTime, shortAuthorName } from '../../utils/compostWorkflow';
+import { hasPermission } from '../../utils/permissions';
 import {
   WELL_NUMBERS,
   formatShortDayDate,
@@ -47,8 +48,9 @@ export default function WellDailyEntryModal({
   onDeleteOpening,
   onInspectPhoto,
 }) {
-  const isWorker = user?.role === 'worker';
-  const canEditLocked = !isWorker;
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canDelete = hasPermission(user, 'delete_record');
+  const isWorker = !canEditLocked;
   const requirePhoto = true;
 
   const [activeMode, setActiveMode] = useState(mode);
@@ -848,7 +850,7 @@ export default function WellDailyEntryModal({
         {/* Sticky Footer */}
         <div className="px-4 sm:px-5 py-3.5 pb-safe bg-white border-t border-zinc-100 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            {activeMode === 'day' && canEditLocked && dayRow?.exists && (
+            {activeMode === 'day' && canDelete && dayRow?.exists && (
               <button
                 type="button"
                 disabled={saving}
@@ -859,7 +861,7 @@ export default function WellDailyEntryModal({
                 <Trash2 className="w-4 h-4" />
               </button>
             )}
-            {activeMode === 'opening' && canEditLocked && hasAnyManualOpening && (
+            {activeMode === 'opening' && canDelete && hasAnyManualOpening && (
               <button
                 type="button"
                 disabled={saving}

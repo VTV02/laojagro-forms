@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { trPair } from '../../i18n';
 import { shortAuthorName } from '../../utils/compostWorkflow';
+import { hasPermission } from '../../utils/permissions';
 import {
   WELL_NUMBERS,
   collectDayPhotos,
@@ -29,8 +30,8 @@ export default function WellMobileView({
   onEditDayBulk,
   onOpenPhotoGallery,
 }) {
-  const isWorker = user?.role === 'worker';
-  const canEditLocked = !isWorker;
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canViewAnalytics = hasPermission(user, 'view_analytics');
   const [filterTab, setFilterTab] = useState('all'); // 'pending' | 'all' | 'history'
 
   if (!ledger) return null;
@@ -146,7 +147,7 @@ export default function WellMobileView({
                               ? trPair(lang, 'Đã ghi 9h', 'ບັນທຶກແລ້ວ')
                               : trPair(lang, 'Chưa ghi', 'ຍັງບໍ່ໄດ້ບັນທຶກ')}
                           </span>
-                          {!isWorker && consVal !== null && (
+                          {canViewAnalytics && consVal !== null && (
                             <>
                               <span className="text-zinc-300">·</span>
                               <span className="font-mono font-semibold text-zinc-900 tabular-nums">
@@ -154,7 +155,7 @@ export default function WellMobileView({
                               </span>
                             </>
                           )}
-                          {!isWorker && wellMonthTotal > 0 && (
+                          {canViewAnalytics && wellMonthTotal > 0 && (
                             <>
                               <span className="text-zinc-300">·</span>
                               <span className="font-mono text-zinc-400 tabular-nums">
@@ -342,7 +343,7 @@ export default function WellMobileView({
                         <span className="text-xs text-zinc-400 font-mono tabular-nums">
                           {d.filledCount}/9
                         </span>
-                        {!isWorker && d.totalConsumption !== null && (
+                        {canViewAnalytics && d.totalConsumption !== null && (
                           <span className="text-xs font-mono font-semibold text-zinc-800 tabular-nums">
                             · +{formatWellNum(d.totalConsumption)} m³
                           </span>

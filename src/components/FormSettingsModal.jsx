@@ -14,10 +14,11 @@ import {
 import { trPair } from '../i18n';
 import { apiFetch } from '../offlineStore';
 import { hasFormModule } from '../modules/registry';
+import { getRoleDisplayLabel, isSystemAdmin } from '../utils/permissions';
 
 function userCanSeeForm(u, form) {
   if (!u || !form) return false;
-  if (u.role === 'admin') return true;
+  if (isSystemAdmin(u)) return true;
   if (Array.isArray(u.allowed_form_ids)) {
     return u.allowed_form_ids.includes(form.id);
   }
@@ -65,7 +66,7 @@ export default function FormSettingsModal({
   }, [open]);
 
   const nonAdminUsers = useMemo(
-    () => users.filter((u) => u.role !== 'admin'),
+    () => users.filter((u) => !isSystemAdmin(u)),
     [users]
   );
 
@@ -368,7 +369,7 @@ export default function FormSettingsModal({
                                 </div>
                                 <div className="text-[10.5px] text-zinc-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
                                   <span>
-                                    {u.department ? u.department.code : 'ALL'} · {u.role}
+                                    {u.department ? u.department.code : 'ALL'} · {getRoleDisplayLabel(u, lang)}
                                   </span>
                                   <span>·</span>
                                   <span className={isCustom ? 'text-zinc-700 font-medium' : ''}>

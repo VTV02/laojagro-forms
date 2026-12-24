@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { trPair } from '../../i18n';
 import { apiFetch, getAuthSession } from '../../offlineStore';
+import { hasPermission, isSystemAdmin } from '../../utils/permissions';
 import { formatMetaTime, shortAuthorName } from '../../utils/compostWorkflow';
 import PinDatePicker from '../../components/PinDatePicker';
 import ExcelTemplateModal from '../../components/ExcelTemplateModal';
@@ -49,9 +50,11 @@ export default function DynamicExcelModule({
   showToast,
   onAuthExpired,
 }) {
-  const isAdmin = user?.role === 'admin';
-  const isWorker = user?.role === 'worker';
-  const canExport = !isWorker;
+  const isAdmin = isSystemAdmin(user);
+  const canCreate = hasPermission(user, 'create_entry');
+  const canEditLocked = hasPermission(user, 'edit_locked');
+  const canDelete = hasPermission(user, 'delete_record');
+  const canExport = hasPermission(user, 'export_excel');
 
   const [template, setTemplate] = useState(null);
   const [records, setRecords] = useState([]);
@@ -159,13 +162,13 @@ export default function DynamicExcelModule({
 
   useEffect(() => {
     if (!externalTrigger) return;
-    if (externalTrigger.type === 'create') {
+    if (externalTrigger.type === 'create' && canCreate) {
       openNewRecord();
     } else if (externalTrigger.type === 'export' && canExport) {
       handleExportExcel();
     }
     onClearExternalTrigger?.();
-  }, [externalTrigger, openNewRecord, handleExportExcel, canExport, onClearExternalTrigger]);
+  }, [externalTrigger, openNewRecord, handleExportExcel, canCreate, canExport, onClearExternalTrigger]);
 
   async function handleSaveRecord(e) {
     e.preventDefault();
@@ -202,7 +205,7 @@ export default function DynamicExcelModule({
   }
 
   async function handleDeleteRecord(rec) {
-    if (isWorker || !rec?.id) return;
+    if (!canDelete || !rec?.id) return;
     const ok = window.confirm(
       trPair(lang, 'Bạn có chắc muốn xóa bản ghi này không?', 'ທ່ານແນ່ໃຈບໍ່ວ່າຕ້ອງການລຶບລາຍການນີ້?')
     );
@@ -536,7 +539,7 @@ export default function DynamicExcelModule({
                   {editableFields.map((f) => {
                     const prevVal = editingRecord?.data?.[f.key];
                     const hasSavedVal = prevVal !== undefined && prevVal !== null && String(prevVal).trim() !== '';
-                    const isLocked = Boolean(editingRecord && isWorker && hasSavedVal);
+                    const isLocked = Boolean(editingRecord && !canEditLocked && hasSavedVal);
                     const meta = editingRecord?.field_meta?.[f.key];
                     const fullSpan = f.type === 'text' && f.label.length > 26;
 
@@ -609,7 +612,7 @@ export default function DynamicExcelModule({
                 </div>
 
                 <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
-                  {editingRecord && !isWorker ? (
+                  {editingRecord && canDelete ? (
                     <button
                       type="button"
                       onClick={() => handleDeleteRecord(editingRecord)}

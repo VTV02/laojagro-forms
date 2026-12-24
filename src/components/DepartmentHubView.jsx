@@ -15,6 +15,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { trPair } from '../i18n';
+import { isSystemAdmin } from '../utils/permissions';
 import { apiFetch } from '../offlineStore';
 import { hasFormModule } from '../modules/registry';
 import PinSelect from './PinSelect';
@@ -53,7 +54,7 @@ export default function DepartmentHubView({
   onOpenFormSettings,
   showToast,
 }) {
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = isSystemAdmin(user);
   const [selectedDeptId, setSelectedDeptId] = useState(
     user?.department_id ? user.department_id : 'all'
   );

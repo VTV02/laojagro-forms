@@ -2,6 +2,7 @@ import { createClient } from '@libsql/client';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_SYSTEM_ROLES } from './permissions.js';
 
 let runtimeEnv = {};
 
@@ -259,6 +260,42 @@ export async function ensureDynamicFormTables() {
     'CREATE INDEX IF NOT EXISTS idx_dynamic_records_form ON dynamic_form_records(form_id, created_at)'
   );
   _dynamicTablesReady = true;
+}
+
+let _rolesTableReady = false;
+
+export async function ensureRolesTable() {
+  if (_rolesTableReady) return;
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS roles (
+      id TEXT PRIMARY KEY,
+      name_vi TEXT NOT NULL,
+      name_lo TEXT NOT NULL DEFAULT '',
+      description_vi TEXT NOT NULL DEFAULT '',
+      permissions_json TEXT NOT NULL DEFAULT '{}',
+      is_system INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  for (const r of DEFAULT_SYSTEM_ROLES) {
+    await dbRun(
+      `INSERT OR IGNORE INTO roles (
+        id, name_vi, name_lo, description_vi, permissions_json, is_system, sort_order
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        r.id,
+        r.name_vi,
+        r.name_lo,
+        r.description_vi,
+        JSON.stringify(r.permissions),
+        r.is_system,
+        r.sort_order,
+      ]
+    );
+  }
+  _rolesTableReady = true;
 }
 
 let _wellTablesReady = false;
@@ -691,14 +728,17 @@ export async function initDb() {
     }
   }
 
+  await ensureRolesTable();
   await ensureWellMonitorTables();
 }
 
 export async function exportJsonBackup() {
+  await ensureRolesTable();
   await ensureDynamicFormTables();
   await ensureWellMonitorTables();
-  const [departments, form_definitions, form_templates, dynamic_form_records, users, compost_batches, well_months, well_daily_logs, audit_logs] = await Promise.all([
+  const [departments, roles, form_definitions, form_templates, dynamic_form_records, users, compost_batches, well_months, well_daily_logs, audit_logs] = await Promise.all([
     dbAll('SELECT * FROM departments ORDER BY sort_order ASC'),
+    dbAll('SELECT * FROM roles ORDER BY sort_order ASC, created_at ASC'),
     dbAll('SELECT * FROM form_definitions ORDER BY created_at ASC'),
     dbAll('SELECT form_id, file_name, sheet_name, sheet_path, header_start_row, header_end_row, data_start_row, footer_start_row, schema_json, template_r2_key, updated_by, updated_at FROM form_templates'),
     dbAll('SELECT * FROM dynamic_form_records ORDER BY created_at ASC'),
@@ -712,6 +752,7 @@ export async function exportJsonBackup() {
     exported_at: new Date().toISOString(),
     storage_mode: isTursoMode() ? 'turso' : 'local_sqlite',
     departments,
+    roles,
     form_definitions,
     form_templates,
     dynamic_form_records,
