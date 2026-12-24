@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Droplets,
   FileSpreadsheet,
+  Gauge,
   Printer,
   LayoutGrid,
   Table2,
@@ -245,6 +246,42 @@ export default function WellMonitorModule({
     showToast?.(trPair(lang, 'Đã xóa', 'ລຶບແລ້ວ'));
   }
 
+  async function handleDeleteOpening(ym) {
+    const res = await apiFetch(`/api/forms/well-monitor/month/${encodeURIComponent(ym)}/opening`, {
+      method: 'DELETE',
+    });
+    const data = await res.json();
+    if (data.ledger) setLedger(data.ledger);
+    showToast?.(trPair(lang, 'Đã xóa mốc đầu kỳ', 'ລຶບຕົ້ນເດືອນແລ້ວ'));
+  }
+
+  function handleEditFromPhoto(photo) {
+    if (!photo) return;
+    setPhotoModal({ open: false, photos: [], initialKey: null });
+    if (photo.kind === 'opening') {
+      if (effectiveViewMode === 'cards') {
+        openQuickWell('opening', 1, photo.well || 1);
+      } else {
+        setEntryModal({ open: true, mode: 'opening', dayNum: 1 });
+      }
+      return;
+    }
+    if (photo.kind === 'water_level') {
+      if (effectiveViewMode === 'cards') {
+        openQuickWell('water_level', 1, photo.well || 1);
+      } else {
+        setLevelModalOpen(true);
+      }
+      return;
+    }
+    const dayFromDate = Number(String(photo.logDate || '').slice(8, 10)) || selectedDay;
+    if (effectiveViewMode === 'cards') {
+      openQuickWell('day', dayFromDate, photo.well || 1);
+    } else {
+      setEntryModal({ open: true, mode: 'day', dayNum: dayFromDate });
+    }
+  }
+
   function handlePrint() {
     setViewMode('sheet');
     setTimeout(() => window.print(), 160);
@@ -254,6 +291,7 @@ export default function WellMonitorModule({
     .reverse()
     .find((d) => d.filledCount > 0);
   const allRecordedToday = (activeDayRow?.filledCount || 0) >= 9;
+  const openingCount = WELL_NUMBERS.filter((w) => ledger?.openingMeters?.[String(w)] != null).length;
 
   return (
     <div className="space-y-4">
@@ -334,6 +372,26 @@ export default function WellMonitorModule({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() =>
+              effectiveViewMode === 'cards'
+                ? openQuickWell('opening', 1, 1)
+                : setEntryModal({ open: true, mode: 'opening', dayNum: 1 })
+            }
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium shadow-2xs transition cursor-pointer ${
+              openingCount < 9
+                ? 'bg-amber-50/90 border-amber-200/90 hover:border-amber-300 text-amber-900'
+                : 'bg-white border-zinc-200/90 hover:border-zinc-300 text-zinc-800'
+            }`}
+          >
+            <Gauge className="w-3.5 h-3.5 text-zinc-500" />
+            <span>{trPair(lang, 'Đầu kỳ', 'ຕົ້ນເດືອນ')}</span>
+            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              {openingCount}/9
+            </span>
+          </button>
 
           <button
             type="button"
@@ -562,6 +620,7 @@ export default function WellMonitorModule({
         onSaveDay={handleSaveDay}
         onSaveOpening={handleSaveOpening}
         onDeleteDay={handleDeleteDay}
+        onDeleteOpening={handleDeleteOpening}
         onInspectPhoto={(photo) =>
           setPhotoModal({ open: true, photos: [photo], initialKey: photo.key })
         }
@@ -584,6 +643,8 @@ export default function WellMonitorModule({
         photos={photoModal.photos}
         initialKey={photoModal.initialKey}
         lang={lang}
+        canEdit={!isWorker}
+        onEdit={handleEditFromPhoto}
         onClose={() => setPhotoModal({ open: false, photos: [], initialKey: null })}
       />
     </div>

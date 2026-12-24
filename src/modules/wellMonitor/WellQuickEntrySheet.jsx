@@ -15,6 +15,7 @@ import {
   Plus,
   Loader2,
   Eye,
+  Trash2,
 } from 'lucide-react';
 import { trPair } from '../../i18n';
 import { compressAndWatermarkTempPhoto } from '../../utils/tempPhoto';
@@ -95,11 +96,13 @@ export default function WellQuickEntrySheet({
       const manual = ledger.manualOpeningMeters?.[k] ?? null;
       const eff = ledger.openingMeters?.[k] ?? null;
       const meta = ledger.monthMeta?.opening_meta?.[k] || null;
+      const carryoverPhotoId = !isWorker ? ledger.carryoverPhotoIds?.[k] || null : null;
       return {
         savedVal: manual !== null ? manual : eff,
         manualVal: manual,
         prevVal: null,
         meta,
+        carryoverPhotoId,
         resetObj: null,
         locked: !canEditLocked && manual !== null,
         isCarryover: ledger.openingSources?.[k] === 'carryover',
@@ -157,8 +160,20 @@ export default function WellQuickEntrySheet({
   const parsedVal = parseNum(inputStr);
   const prevVal = currentWellState.prevVal;
   const locked = currentWellState.locked;
-  const existingPhotoId = currentWellState.meta?.photoId || null;
+  const existingPhotoId = currentWellState.meta?.photoId || currentWellState.carryoverPhotoId || null;
   const hasPhoto = Boolean(photoDataUrl || existingPhotoId);
+  const canSubmitWithoutNewPhoto =
+    hasPhoto ||
+    (canEditLocked &&
+      mode === 'opening' &&
+      currentWellState.manualVal !== null &&
+      currentWellState.manualVal !== undefined);
+  const canDeleteCurrent =
+    canEditLocked &&
+    !locked &&
+    (mode === 'opening'
+      ? currentWellState.manualVal !== null && currentWellState.manualVal !== undefined
+      : currentWellState.savedVal !== null && currentWellState.savedVal !== undefined);
 
   // Live consumption / delta computation
   const liveInfo = useMemo(() => {
@@ -283,7 +298,7 @@ export default function WellQuickEntrySheet({
       return;
     }
 
-    if (requirePhoto && !hasPhoto) {
+    if (requirePhoto && !canSubmitWithoutNewPhoto) {
       setErrorMsg(
         trPair(
           lang,
@@ -360,6 +375,37 @@ export default function WellQuickEntrySheet({
     }
   }
 
+  async function handleDeleteCurrent() {
+    if (!canDeleteCurrent || saving) return;
+    const label =
+      mode === 'opening'
+        ? trPair(lang, `Xóa mốc đầu kỳ ${wellCode(well)}?`, `ລຶບຕົ້ນເດືອນ ${wellCode(well)} ບໍ່?`)
+        : mode === 'water_level'
+        ? trPair(lang, `Xóa mức nước ${wellCode(well)}?`, `ລຶບລະດັບນ້ຳ ${wellCode(well)} ບໍ່?`)
+        : trPair(lang, `Xóa chỉ số 9h của ${wellCode(well)}?`, `ລຶບເລກໂມງ ${wellCode(well)} ບໍ່?`);
+    if (!window.confirm(label)) return;
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const k = String(well);
+      if (mode === 'opening') {
+        await onSaveOpening(ledger.ym, { opening_meters: { [k]: null } });
+      } else if (mode === 'water_level') {
+        await onSaveWaterLevels(ledger.ym, { water_levels: { [k]: null } });
+      } else {
+        await onSaveDay(dayRow.log_date, {
+          meters: { [k]: null },
+          resets: { [k]: null },
+        });
+      }
+      onClose();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể xóa dữ liệu');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const unit = mode === 'water_level' ? 'm' : 'm³';
   const canSubmit =
     !locked &&
@@ -367,7 +413,7 @@ export default function WellQuickEntrySheet({
     !photoBusy &&
     parsedVal !== null &&
     !(mode === 'day' && liveInfo.status === 'decrease' && !resetOn) &&
-    (!requirePhoto || hasPhoto);
+    (!requirePhoto || canSubmitWithoutNewPhoto);
 
   return createPortal(
     <div
@@ -827,11 +873,11 @@ export default function WellQuickEntrySheet({
                     ) : (
                       <>
                         <span>
-                          {requirePhoto && !hasPhoto
+                          {requirePhoto && !canSubmitWithoutNewPhoto
                             ? trPair(lang, 'Chụp ảnh đồng hồ để lưu', 'ຖ່າຍຮູບກ່ອນບັນທຶກ')
                             : `${trPair(lang, 'Lưu', 'ບັນທຶກ')} ${wellCode(well)} & ${trPair(lang, 'sang', 'ໄປ')} ${wellCode(nextPendingWell)}`}
                         </span>
-                        {(!requirePhoto || hasPhoto) && <ArrowRight className="w-4 h-4" />}
+                        {(!requirePhoto || canSubmitWithoutNewPhoto) && <ArrowRight className="w-4 h-4" />}
                       </>
                     )}
                   </button>
@@ -857,7 +903,7 @@ export default function WellQuickEntrySheet({
                     <>
                       <Check className="w-4 h-4" />
                       <span>
-                        {requirePhoto && !hasPhoto
+                        {requirePhoto && !canSubmitWithoutNewPhoto
                           ? trPair(lang, 'Chụp ảnh đồng hồ để lưu', 'ຖ່າຍຮູບກ່ອນບັນທຶກ')
                           : `${trPair(lang, 'Lưu', 'ບັນທຶກ')} ${wellCode(well)}${
                               parsedVal !== null ? ` · ${formatWellNum(parsedVal)} ${unit}` : ''
@@ -865,6 +911,23 @@ export default function WellQuickEntrySheet({
                       </span>
                     </>
                   )}
+                </button>
+              )}
+              {canDeleteCurrent && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleDeleteCurrent}
+                  className="w-full h-10 rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-100 border border-rose-200/80 text-rose-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-45"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>
+                    {mode === 'opening'
+                      ? trPair(lang, `Xóa mốc đầu kỳ ${wellCode(well)}`, `ລຶບຕົ້ນເດືອນ ${wellCode(well)}`)
+                      : mode === 'water_level'
+                      ? trPair(lang, `Xóa mức nước ${wellCode(well)}`, `ລຶບລະດັບນ້ຳ ${wellCode(well)}`)
+                      : trPair(lang, `Xóa chỉ số ${wellCode(well)}`, `ລຶບເລກໂມງ ${wellCode(well)}`)}
+                  </span>
                 </button>
               )}
             </div>

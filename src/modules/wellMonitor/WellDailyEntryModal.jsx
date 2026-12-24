@@ -44,6 +44,7 @@ export default function WellDailyEntryModal({
   onSaveDay,
   onSaveOpening,
   onDeleteDay,
+  onDeleteOpening,
   onInspectPhoto,
 }) {
   const isWorker = user?.role === 'worker';
@@ -269,8 +270,12 @@ export default function WellDailyEntryModal({
           const isCarry = ledger.openingSources?.[k] === 'carryover';
           if (isCarry && String(nextVal) === String(ledger.openingMeters?.[k] ?? '')) continue;
           if (String(prevManual ?? '') !== String(nextVal)) {
+            const isAdminEditingExisting = canEditLocked && prevManual !== null;
             const hasPhoto = Boolean(
-              finalPhotos[`opening_${k}`] || ledger.monthMeta?.opening_meta?.[k]?.photoId
+              isAdminEditingExisting ||
+                finalPhotos[`opening_${k}`] ||
+                ledger.monthMeta?.opening_meta?.[k]?.photoId ||
+                (!isWorker && ledger.carryoverPhotoIds?.[k])
             );
             if (!hasPhoto) missing.push(wellCode(w));
           }
@@ -369,6 +374,31 @@ export default function WellDailyEntryModal({
       setSaving(false);
     }
   }
+
+  async function handleDeleteOpeningAll() {
+    if (!onDeleteOpening) return;
+    const ok = window.confirm(
+      trPair(
+        lang,
+        `Xóa toàn bộ chỉ số đầu kỳ thủ công tháng ${String(ledger.month).padStart(2, '0')}/${ledger.year}? (Nếu tháng trước có dữ liệu, hệ thống sẽ tự lấy lại mốc tháng trước.)`,
+        `ລຶບເລກໂມງຕົ້ນເດືອນ ${String(ledger.month).padStart(2, '0')}/${ledger.year} ທັງໝົດບໍ່?`
+      )
+    );
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await onDeleteOpening(ledger.ym);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Không thể xóa chỉ số đầu kỳ');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const hasAnyManualOpening = WELL_NUMBERS.some(
+    (w) => ledger.manualOpeningMeters?.[String(w)] !== undefined && ledger.manualOpeningMeters?.[String(w)] !== null
+  );
 
   const daysList = Array.from({ length: ledger.daysInMonth }, (_, i) => i + 1);
 
@@ -487,7 +517,9 @@ export default function WellDailyEntryModal({
                 activeMode === 'opening'
                   ? ledger.monthMeta?.opening_meta?.[k]
                   : dayRow?.field_meta?.[k];
-              const existingPhotoId = metaObj?.photoId || null;
+              const existingPhotoId =
+                metaObj?.photoId ||
+                (activeMode === 'opening' && !isWorker ? ledger.carryoverPhotoIds?.[k] || null : null);
               const previewPhoto = pendingPhotos[k] || null;
               const hasAnyPhoto = Boolean(previewPhoto || existingPhotoId);
               const isResetOn = Boolean(resets[k]?.enabled);
@@ -582,6 +614,26 @@ export default function WellDailyEntryModal({
                         className="px-2.5 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[11px] font-medium whitespace-nowrap cursor-pointer shrink-0 transition"
                       >
                         = 0 m³
+                      </button>
+                    )}
+
+                    {/* Quick clear button for Manager/Admin */}
+                    {canEditLocked && !locked && (meters[k] ?? '') !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMeters((prev) => ({ ...prev, [k]: '' }));
+                          setPendingPhotos((prev) => {
+                            if (!prev[k]) return prev;
+                            const next = { ...prev };
+                            delete next[k];
+                            return next;
+                          });
+                        }}
+                        title={trPair(lang, 'Xóa chỉ số giếng này', 'ລຶບເລກໂມງບາດານນີ້')}
+                        className="p-2.5 rounded-xl bg-white border border-zinc-200 hover:border-rose-300 hover:bg-rose-50 text-zinc-400 hover:text-rose-600 cursor-pointer shrink-0 transition"
+                      >
+                        <X className="w-4 h-4" />
                       </button>
                     )}
 
@@ -805,6 +857,18 @@ export default function WellDailyEntryModal({
                 title={trPair(lang, 'Xóa dữ liệu ngày này', 'ລຶບຂໍ້ມູນມື້ນີ້')}
               >
                 <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+            {activeMode === 'opening' && canEditLocked && hasAnyManualOpening && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleDeleteOpeningAll}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200/80 text-xs font-medium cursor-pointer shrink-0 transition"
+                title={trPair(lang, 'Xóa toàn bộ chỉ số đầu kỳ tháng này', 'ລຶບເລກໂມງຕົ້ນເດືອນທັງໝົດ')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{trPair(lang, 'Xóa đầu kỳ', 'ລຶບຕົ້ນເດືອນ')}</span>
               </button>
             )}
             {activeMode === 'day' && (

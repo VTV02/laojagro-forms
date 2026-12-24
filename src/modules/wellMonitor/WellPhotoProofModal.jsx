@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, Camera, Droplets, Gauge, User, Clock } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Camera, Droplets, Gauge, User, Clock, Pencil } from 'lucide-react';
 import { trPair } from '../../i18n';
 import { formatMetaTime, shortAuthorName } from '../../utils/compostWorkflow';
 import {
@@ -16,6 +16,8 @@ export default function WellPhotoProofModal({
   photos = [],
   initialKey = null,
   lang = 'both',
+  canEdit = false,
+  onEdit,
   onClose,
 }) {
   const [index, setIndex] = useState(0);
@@ -83,13 +85,25 @@ export default function WellPhotoProofModal({
             </h3>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canEdit && onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(current)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium cursor-pointer transition"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{trPair(lang, 'Chỉnh sửa / Xóa', 'ແກ້ໄຂ / ລຶບ')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Image Stage */}

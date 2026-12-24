@@ -197,8 +197,10 @@ export default function WellSheetView({
                 })}
                 <td className="border border-black px-1 py-1.5 bg-[#D9E1F2]/75" />
                 <td className="border border-black px-1 py-1.5" />
-                <td className="border border-black px-1 py-1.5 text-[10px] text-zinc-400 font-sans">
-                  <span className="no-print">Mốc chốt tháng trước</span>
+                <td className="border border-black px-1 py-1.5 text-[10px] text-zinc-500 font-sans">
+                  <span className="no-print underline decoration-dotted underline-offset-2">
+                    Sửa / Xóa đầu kỳ
+                  </span>
                 </td>
               </tr>
 

@@ -148,6 +148,41 @@ async function deleteDayPhotos(logDate) {
   await dbRun('DELETE FROM well_photos WHERE log_date = ?', [logDate]);
 }
 
+async function deleteOpeningPhotos(ym, wellKey = null) {
+  const rows = wellKey
+    ? await dbAll(
+        "SELECT id, r2_key FROM well_photos WHERE ym = ? AND log_date = '' AND field_key = ?",
+        [ym, `opening_${wellKey}`]
+      )
+    : await dbAll(
+        "SELECT id, r2_key FROM well_photos WHERE ym = ? AND log_date = '' AND field_key LIKE 'opening_%'",
+        [ym]
+      );
+  const r2 = getRuntimeBinding('PHOTOS_BUCKET');
+  if (r2) {
+    for (const r of rows) {
+      if (r.r2_key) {
+        try {
+          await r2.delete(r.r2_key);
+        } catch {
+          // ignore R2 cleanup errors
+        }
+      }
+    }
+  }
+  if (wellKey) {
+    await dbRun(
+      "DELETE FROM well_photos WHERE ym = ? AND log_date = '' AND field_key = ?",
+      [ym, `opening_${wellKey}`]
+    );
+  } else {
+    await dbRun(
+      "DELETE FROM well_photos WHERE ym = ? AND log_date = '' AND field_key LIKE 'opening_%'",
+      [ym]
+    );
+  }
+}
+
 function parseLogDate(raw) {
   const m = String(raw || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
@@ -224,25 +259,31 @@ async function buildMonthResponse(ymStr) {
 
   // Compute automatic carryover from previous month's latest recorded meter reading per well
   const prevManualOpening = safeJsonParse(prevMonthRow?.opening_meters_json, {});
+  const prevMonthMeta = safeJsonParse(prevMonthRow?.meta_json, {});
   const prevWaterLevels = safeJsonParse(prevMonthRow?.water_levels_json, {});
   const carryoverOpeningMeters = {};
   const carryoverDates = {};
+  const carryoverPhotoIds = {};
 
   for (let w = 1; w <= wellCount; w++) {
     const k = String(w);
     let latestVal = toNullableNum(prevManualOpening?.[k]);
     let latestDate = latestVal !== null ? `${prev.ym}-00` : '';
+    let latestPhotoId = latestVal !== null ? prevMonthMeta?.opening_meta?.[k]?.photoId || null : null;
     for (const r of prevDailyRows) {
       const mObj = safeJsonParse(r.meters_json, {});
+      const metaObj = safeJsonParse(r.field_meta, {});
       const v = toNullableNum(mObj[k]);
       if (v !== null) {
         latestVal = v;
         latestDate = r.log_date;
+        latestPhotoId = metaObj?.[k]?.photoId || latestPhotoId;
       }
     }
     if (latestVal !== null) {
       carryoverOpeningMeters[k] = latestVal;
       carryoverDates[k] = latestDate;
+      if (latestPhotoId) carryoverPhotoIds[k] = latestPhotoId;
     }
   }
 
@@ -281,6 +322,7 @@ async function buildMonthResponse(ymStr) {
   return {
     ...ledger,
     manualOpeningMeters,
+    carryoverPhotoIds,
     monthMeta,
     notes: monthRow?.notes || '',
     availableMonths,
@@ -317,6 +359,8 @@ router.put(
     const existingOpening = safeJsonParse(existingRow?.opening_meters_json, {});
     const existingMeta = safeJsonParse(existingRow?.meta_json, {});
     const openingMeta = { ...(existingMeta.opening_meta || {}) };
+    const currentLedger = await buildMonthResponse(ym);
+    const carryoverPhotoIds = currentLedger.carryoverPhotoIds || {};
 
     const incomingMeters = req.body?.opening_meters && typeof req.body.opening_meters === 'object'
       ? req.body.opening_meters
@@ -353,12 +397,20 @@ router.put(
         continue;
       }
 
-      if (nextVal !== null && !photosMap[photoKey] && !openingMeta[k]?.photoId) {
+      const inheritedPhotoId = !isWorker ? carryoverPhotoIds[k] || null : null;
+      const isAdminEditingExisting = !isWorker && prevVal !== null;
+      if (
+        nextVal !== null &&
+        !isAdminEditingExisting &&
+        !photosMap[photoKey] &&
+        !openingMeta[k]?.photoId &&
+        !inheritedPhotoId
+      ) {
         missingPhotos.push(photoKey);
         continue;
       }
 
-      pendingOps.push({ kind: 'update', k, nextVal, photoKey });
+      pendingOps.push({ kind: 'update', k, nextVal, photoKey, inheritedPhotoId });
     }
 
     if (violated.length > 0) {
@@ -378,7 +430,7 @@ router.put(
 
     // Pass 2: Persist photos & apply changes
     for (const op of pendingOps) {
-      const { kind, k, nextVal, photoKey } = op;
+      const { kind, k, nextVal, photoKey, inheritedPhotoId } = op;
       if (kind === 'photo_only') {
         const photoId = await saveWellPhoto({
           ym,
@@ -397,11 +449,12 @@ router.put(
       }
 
       if (nextVal === null) {
+        await deleteOpeningPhotos(ym, k);
         delete nextOpening[k];
         delete openingMeta[k];
       } else {
         nextOpening[k] = nextVal;
-        let photoId = openingMeta[k]?.photoId || null;
+        let photoId = openingMeta[k]?.photoId || inheritedPhotoId || null;
         if (photosMap[photoKey]) {
           photoId = await saveWellPhoto({
             ym,
@@ -454,6 +507,48 @@ router.put(
       ]);
     }
 
+    const ledger = await buildMonthResponse(ym);
+    res.json({ ok: true, ledger });
+  })
+);
+
+// --- DELETE ALL MANUAL OPENING METERS FOR A MONTH (Manager/Admin only) ---
+router.delete(
+  '/month/:ym/opening',
+  requireAuth,
+  checkWellAccess,
+  asyncHandler(async (req, res) => {
+    if (req.user.role === 'worker') {
+      return res.status(403).json({
+        error: 'Chỉ Quản lý Ban Kỹ Thuật / Admin mới được xóa chỉ số đầu kỳ',
+      });
+    }
+    const parsed = parseYm(req.params.ym);
+    if (!parsed) {
+      return res.status(400).json({ error: 'Định dạng tháng không hợp lệ (YYYY-MM)' });
+    }
+    const { ym } = parsed;
+    const existingRow = await dbGet('SELECT * FROM well_months WHERE ym = ?', [ym]);
+    await deleteOpeningPhotos(ym);
+    if (existingRow) {
+      const existingMeta = safeJsonParse(existingRow.meta_json, {});
+      delete existingMeta.opening_meta;
+      await dbRun(
+        `UPDATE well_months
+         SET opening_meters_json = '{}',
+             meta_json = ?,
+             updated_by = ?,
+             updated_at = datetime('now')
+         WHERE ym = ?`,
+        [JSON.stringify(existingMeta), req.user.username, ym]
+      );
+    }
+    await dbRun('INSERT INTO audit_logs (batch_id, action, username, details) VALUES (?, ?, ?, ?)', [
+      `well:${ym}`,
+      'well_opening_delete',
+      req.user.username,
+      JSON.stringify({ ym }),
+    ]);
     const ledger = await buildMonthResponse(ym);
     res.json({ ok: true, ledger });
   })
